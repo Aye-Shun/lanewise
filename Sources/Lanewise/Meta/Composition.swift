@@ -6,6 +6,8 @@ struct TeamComposition {
     var magic = 0.0
     var hardCCChampions: [Int] = []
     var healers: [Int] = []
+    /// Champions that stand in front of the team (see `isFrontline`).
+    var frontline: [Int] = []
     var count = 0
 
     var adShare: Double { count > 0 ? physical / Double(count) : 0 }
@@ -35,6 +37,7 @@ struct TeamComposition {
                 if Self.hardCC.contains(id) { hardCCChampions.append(key) }
                 if Self.healing.contains(id) { healers.append(key) }
             }
+            if Self.isFrontline(key) { frontline.append(key) }
         }
     }
 
@@ -44,6 +47,41 @@ struct TeamComposition {
         if tags.first == "Mage" || (tags.contains("Mage") && !tags.contains("Marksman")) { return .ap }
         if tags.first == "Tank" || tags.first == "Support" { return .hybrid }
         return .ad
+    }
+
+    /// A Tank, or a Fighter (their first class tag in Data Dragon): the champions that take the front of a fight.
+    @MainActor
+    static func isFrontline(_ key: Int) -> Bool {
+        let first = DataDragon.shared.champion(key)?.tags.first
+        return first == "Tank" || first == "Fighter"
+    }
+
+    /// How a champion would round out this team (the teammates already picked): a damage type it's short on,
+    /// a frontline, hard crowd control. Higher is better; the reasons are short phrases, strongest first.
+    /// From Data Dragon tags and the lists above only, so it never needs a request per champion.
+    @MainActor
+    func fit(adding key: Int) -> (Double, [String]) {
+        // One teammate says little about a team's shape.
+        guard count >= 2 else { return (0, []) }
+        var parts: [(weight: Double, reason: String)] = []
+        let type = Self.estimatedType(key)
+        if type == .ap || type == .hybrid {
+            if apShare < 0.34 { parts.append((type == .ap ? 1 : 0.5, "Adds magic damage")) }
+            if type == .ap && apShare >= 0.7 { parts.append((-1, "Team is mostly magic damage")) }
+        }
+        if type == .ad || type == .hybrid {
+            if adShare < 0.34 { parts.append((type == .ad ? 1 : 0.5, "Adds physical damage")) }
+            if type == .ad && adShare >= 0.7 { parts.append((-1, "Team is mostly physical damage")) }
+        }
+        if Self.isFrontline(key) {
+            if frontline.isEmpty { parts.append((1.5, "Adds a frontline")) }
+            if frontline.count >= 3 { parts.append((-0.5, "Team has plenty of frontline")) }
+        }
+        if let id = DataDragon.shared.champion(key)?.id, Self.hardCC.contains(id), hardCCChampions.count < 2 {
+            parts.append((0.5, "Adds hard crowd control"))
+        }
+        let ordered = parts.sorted { abs($0.weight) > abs($1.weight) }
+        return (parts.reduce(0) { $0 + $1.weight }, ordered.map(\.reason))
     }
 
     /// Champions with reliable hard crowd control (stun, root, knock-up, charm, fear, suppression, pull).

@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// Champ select: your pick, runes (with apply), spells and skills, common build, and your team.
+/// Champ select: your pick, the lane matchup, a pick board until you lock in, runes (with apply), spells and
+/// skills, common build, situational items, top players' builds and your team.
 /// Opponent information (bans, enemy picks, duo synergy, damage mix) lives in the inspector.
 struct DraftView: View {
     @Environment(GameMonitor.self) private var monitor
     @Environment(MetaStore.self) private var store
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         let mode = monitor.gameMode
@@ -20,10 +22,18 @@ struct DraftView: View {
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
-            YourPickSection(champion: champion, position: position, load: load)
+            YourPickSection(champion: champion, position: position, load: load, mode: mode)
+
+            if mode.isRift, settings.showMatchupCard {
+                MatchupCardSection(context: .draft)
+            }
+            // Until you lock in; afterwards the pick is made.
+            if mode.isRift, settings.showPickBoard, !monitor.localLockedIn {
+                PickBoardSection()
+            }
 
             if champion != nil, mode.metaMode != nil {
-                RunesSection(champion: champion, load: load)
+                RunesSection(champion: champion, load: load, mode: mode)
                 SpellsAndSkillsSection(load: load)
                 CommonBuildSection(load: load, mode: mode)
                 SituationalItemsSection(context: .draft)
@@ -48,6 +58,7 @@ private struct YourPickSection: View {
     let champion: Int?
     let position: MetaPosition?
     let load: MetaLoad<ChampionMeta>?
+    let mode: GameMode
 
     var body: some View {
         InsetSection("Your pick") {
@@ -69,6 +80,8 @@ private struct YourPickSection: View {
                         .init(value: AnyView(Text(Format.percent(meta.banRate)).font(.numeral(17))), label: "Ban rate"),
                         .init(value: AnyView(tier(meta.tier)), label: "Tier"),
                     ])
+                    RowDivider(inset: 0)
+                    BuildCaptionRow(meta: meta, mode: mode)
                 }
             } else {
                 InsetRow {
@@ -89,10 +102,27 @@ private struct YourPickSection: View {
     }
 }
 
+/// Whose games the numbers above come from: "Gold players · 17,438 games" (see `BuildCaption`).
+private struct BuildCaptionRow: View {
+    let meta: ChampionMeta
+    let mode: GameMode
+
+    var body: some View {
+        InsetRow(minHeight: 28) {
+            Image(systemName: "person.3").font(.system(size: 10)).foregroundStyle(Palette.secondaryLabel)
+            Text(BuildCaption.text(meta, mode: mode))
+                .font(.system(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(Palette.secondaryLabel)
+        }
+    }
+}
+
 private struct RunesSection: View {
     @Environment(GameMonitor.self) private var monitor
     let champion: Int?
     let load: MetaLoad<ChampionMeta>?
+    let mode: GameMode
 
     @State private var confirming = false
     @State private var applyState: ApplyState = .idle
@@ -108,6 +138,8 @@ private struct RunesSection: View {
             case .loaded(let meta)?:
                 if let page = meta.runes {
                     RunePageView(page: page)
+                    RowDivider(inset: 0)
+                    BuildCaptionRow(meta: meta, mode: mode)
                     RowDivider(inset: 0)
                     footer(page)
                 } else {
@@ -351,7 +383,7 @@ private struct CommonBuildSection: View {
     let mode: GameMode
 
     var body: some View {
-        InsetSection(mode.isAram ? "Common ARAM build" : "Common build", footer: "Core items are listed in build order.") {
+        InsetSection(mode.isAram ? "Common ARAM build" : "Common build", footer: footer) {
             switch load {
             case .loaded(let meta)?:
                 let rows: [(String, OPItemSet?)] = [("Start", meta.starter), ("Core", meta.core), ("Boots", meta.boots)]
@@ -386,6 +418,13 @@ private struct CommonBuildSection: View {
                 LoadingRow()
             }
         }
+    }
+
+    /// Names whose games the build comes from once it has loaded.
+    private var footer: String {
+        let order = "Core items are listed in build order."
+        guard let meta = load?.value else { return order }
+        return "\(order) From \(BuildCaption.source(meta))."
     }
 
     private func itemSetRow(_ title: String, _ set: OPItemSet) -> some View {
