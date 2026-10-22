@@ -31,6 +31,11 @@ struct RankInfo: Hashable {
 
     private var isApex: Bool { ["MASTER", "GRANDMASTER", "CHALLENGER"].contains(tier) }
 
+    /// 1...4 as I...IV (OP.GG numbers divisions).
+    static func roman(_ division: Int?) -> String {
+        [1: "I", 2: "II", 3: "III", 4: "IV"][division ?? 0] ?? ""
+    }
+
     var title: String {
         let name = tier.capitalized
         return isApex || division.isEmpty || division == "NA" ? name : "\(name) \(division)"

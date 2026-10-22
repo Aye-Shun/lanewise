@@ -19,8 +19,9 @@ struct LaneOpponent: Equatable {
 enum LanePrediction {
     /// Gives every enemy a position: the known ones as they are, the rest spread over the open positions
     /// so that the champions' role rates (OP.GG's share of each champion's games per position) add up to the
-    /// most. Enemies with no rate in any open position are left out. `fallback` (a champion's main position)
-    /// stands in when the role rates haven't loaded.
+    /// most. Enemies with no rate in any open position are left out, except that once all five picks are in, the one
+    /// enemy and the one position still unmatched go together (an off-meta pick in a lane). `fallback` (a
+    /// champion's main position) stands in when the role rates haven't loaded.
     static func assign(enemies: [(champion: Int, position: MetaPosition?)], roleRates: [Int: [MetaPosition: Double]],
                        fallback: [Int: MetaPosition]) -> [Int: MetaPosition] {
         var result: [Int: MetaPosition] = [:]
@@ -48,13 +49,18 @@ enum LanePrediction {
         }
         search(0, [], 0, [:])
         for (champion, position) in best.positions where rate(champion, position) > 0 { result[champion] = position }
+
+        // Nobody is left to take the last lane but the last champion, whatever the lane meta lists for them.
+        let left = open.filter { result[$0] == nil }
+        let spare = free.filter { !result.values.contains($0) }
+        if enemies.count == MetaPosition.allCases.count, left.count == 1, spare.count == 1 { result[left[0]] = spare[0] }
         return result
     }
 
-    /// The enemy in the player's lane (`position` when the player has no assigned role, e.g. picked on the board),
+    /// The enemy in the player's lane (`position` when the player has neither an assigned nor a chosen role),
     /// from the best source available: the live game, then the loading screen's lobby, then champ select.
     static func laneOpponent(_ monitor: GameMonitor, _ store: MetaStore, position override: MetaPosition? = nil) -> LaneOpponent? {
-        guard let position = monitor.myPosition ?? override else { return nil }
+        guard let position = monitor.myLane ?? override else { return nil }
         if let live = monitor.laneOpponentLive, let champion = DataDragon.shared.championKey(live: live) {
             return LaneOpponent(champion: champion, position: position, certainty: .known)
         }

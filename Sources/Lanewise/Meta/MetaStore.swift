@@ -12,6 +12,12 @@ enum MetaLoad<T> {
     }
 }
 
+/// Whose champion a request is for. The player's own follows Builds from; everyone else's is read for a damage type,
+/// usual spells or keystone, none of which depends on rank, so it is OP.GG's default sample in one request.
+enum ChampionSample {
+    case mine, other
+}
+
 /// Fetches and caches OP.GG meta data for the UI. Views request what they need with
 /// `.task(id:)` and read the results back from the observable dictionaries.
 @Observable @MainActor
@@ -69,17 +75,18 @@ final class MetaStore {
     /// The key includes the build tier, so views re-request (and the old tier's data stays cached)
     /// when the setting changes or the player's rank arrives. Only Summoner's Rift and Flex are split by
     /// rank; every other mode uses "all" (`BuildTier.filter(in:)`), so its key never changes.
-    static func championKey(_ champion: Int, _ position: MetaPosition?, _ mode: GameMode) -> String {
-        championKey(champion, position, mode, filter: BuildTier.filter(in: mode))
+    static func championKey(_ champion: Int, _ position: MetaPosition?, _ mode: GameMode, sample: ChampionSample = .mine) -> String {
+        championKey(champion, position, mode, filter: BuildTier.filter(in: mode, sample: sample), sample: sample)
     }
 
-    private static func championKey(_ champion: Int, _ position: MetaPosition?, _ mode: GameMode, filter: String?) -> String {
-        "\(champion)|\(position?.rawValue ?? "-")|\(mode.metaMode ?? "-")|\(filter ?? "default")"
+    /// Other players' champions keep entries of their own: they never widen, so they must not stand in for the player's.
+    private static func championKey(_ champion: Int, _ position: MetaPosition?, _ mode: GameMode, filter: String?, sample: ChampionSample) -> String {
+        "\(champion)|\(position?.rawValue ?? "-")|\(mode.metaMode ?? "-")|\(filter ?? "default")" + (sample == .other ? "|other" : "")
     }
 
-    func champion(_ champion: Int?, _ position: MetaPosition?, _ mode: GameMode) -> MetaLoad<ChampionMeta>? {
+    func champion(_ champion: Int?, _ position: MetaPosition?, _ mode: GameMode, sample: ChampionSample = .mine) -> MetaLoad<ChampionMeta>? {
         guard let champion else { return nil }
-        return champions[Self.championKey(champion, position ?? primaryPositions[champion], mode)]
+        return champions[Self.championKey(champion, position ?? primaryPositions[champion], mode, sample: sample)]
     }
 
     /// False while OP.GG is rejecting this mode's requests (it is currently refusing every URF and
@@ -90,15 +97,15 @@ final class MetaStore {
     }
 
     /// Loads popular data for a champion. With no position (enemies in champ select), the
-    /// champion's most-played position is used. Summoner's Rift and Flex ask for the player's build tier
-    /// and widen it (Emerald and above, then all ranks) when it has too few games; other modes ask for all
-    /// ranks once.
-    func ensureChampion(_ champion: Int?, _ position: MetaPosition?, _ mode: GameMode) async {
+    /// champion's most-played position is used. The player's own champion in Summoner's Rift and Flex asks for
+    /// their build tier and widens it (Emerald and above, then all ranks) when it has too few games; other
+    /// modes ask for all ranks once, and so does every `.other` champion (one request, no widening).
+    func ensureChampion(_ champion: Int?, _ position: MetaPosition?, _ mode: GameMode, sample: ChampionSample = .mine) async {
         guard let champion, let modeName = mode.metaMode else { return }
         if position == nil { await ensureLaneMeta() }
         let resolved = position ?? primaryPositions[champion] ?? .mid
-        let filter = BuildTier.filter(in: mode)
-        let key = Self.championKey(champion, position ?? primaryPositions[champion], mode, filter: filter)
+        let filter = BuildTier.filter(in: mode, sample: sample)
+        let key = Self.championKey(champion, position ?? primaryPositions[champion], mode, filter: filter, sample: sample)
         guard isModeAvailable(mode) else {
             if champions[key] == nil { champions[key] = .failed(Self.unavailableMessage(mode)) }
             return
@@ -125,7 +132,7 @@ final class MetaStore {
             var meta = ChampionMeta(try await fetch(filter), rankFilter: filter, requestedFilter: filter)
             // Too few games at this rank to trust: widen to the next group of ranks (Emerald and above for
             // Emerald players and up, then all ranks), and say so. Modes that ask for "all" have nothing wider.
-            for broader in BuildTier.broaderFilters(than: filter) where meta.isThin {
+            for broader in sample == .mine ? BuildTier.broaderFilters(than: filter) : [] where meta.isThin {
                 do {
                     meta = ChampionMeta(try await fetch(broader), rankFilter: broader, requestedFilter: filter)
                 } catch is CancellationError {

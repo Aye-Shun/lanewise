@@ -47,7 +47,7 @@ enum OPGGLookup {
                   let tier = stat.tierInfo?.tier, !tier.isEmpty else { return nil }
             let tierName = tier.uppercased()
             let apex = ["MASTER", "GRANDMASTER", "CHALLENGER"].contains(tierName)
-            return RankInfo(tier: tierName, division: apex ? "NA" : roman(stat.tierInfo?.division),
+            return RankInfo(tier: tierName, division: apex ? "NA" : RankInfo.roman(stat.tierInfo?.division),
                             leaguePoints: stat.tierInfo?.lp ?? 0, wins: stat.win ?? 0, losses: stat.lose ?? 0)
         }
         let lcu = LCUSummoner(puuid: summoner.puuid, gameName: name, tagLine: summoner.tagline,
@@ -150,11 +150,6 @@ enum OPGGLookup {
             hash = hash &* 0x0000_0100_0000_01b3
         }
         return Int(hash & 0x7FFF_FFFF_FFFF_FFFF)
-    }
-
-    /// 1...4 as I...IV.
-    private static func roman(_ division: Int?) -> String {
-        [1: "I", 2: "II", 3: "III", 4: "IV"][division ?? 0] ?? ""
     }
 
     /// 6 from ".../profileIcon6.jpg".

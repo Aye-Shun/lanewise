@@ -30,7 +30,7 @@ struct EnemyRuneBadge: View {
 
     var body: some View {
         if let runes = player.runes, let keystone = runes.keystone?.id {
-            let meta = store.champion(DataDragon.shared.championKey(live: player), position, monitor.gameMode)?.value
+            let meta = store.champion(DataDragon.shared.championKey(live: player), position, monitor.gameMode, sample: .other)?.value
             let unusual = RuneUsualness.isUnusual(runes, meta: meta)
             HStack(spacing: 2 * scale) {
                 RemoteImage(url: DataDragon.shared.runeIcon(keystone), shape: .circle)

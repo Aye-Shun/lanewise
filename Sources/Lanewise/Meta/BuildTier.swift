@@ -16,6 +16,12 @@ enum BuildTier {
         mode.isRift ? currentFilter : "all"
     }
 
+    /// The tier to request for a champion that isn't the player's: OP.GG's default (Emerald and above) on
+    /// Summoner's Rift and Flex whatever the setting says, all ranks elsewhere.
+    static func filter(in mode: GameMode, sample: ChampionSample) -> String? {
+        sample == .mine ? filter(in: mode) : (mode.isRift ? nil : "all")
+    }
+
     /// Fewer games than this and a rank's data is too thin to show on its own. Diamond and above
     /// usually fall under it for a single champion, so those players mostly see Emerald and above.
     static let thinRuneGames = 300, thinCoreGames = 100

@@ -48,7 +48,9 @@ struct DraftView: View {
                     .padding(.top, -14)
             }
         }
-        .task(id: MetaStore.championKey(champion ?? 0, position, mode)) {
+        // A hovered champion waits out a short pause before OP.GG is asked; the locked-in one doesn't.
+        .task(id: "\(MetaStore.championKey(champion ?? 0, position, mode))|\(monitor.localLockedIn)") {
+            guard await monitor.settledOnPick() else { return }
             await store.ensureChampion(champion, position, mode)
         }
     }
@@ -562,7 +564,7 @@ private struct EnemyTeamSection: View {
                                 }
                             }
                             Spacer()
-                            if mode.isRift, let spells = store.champion(key, nil, mode)?.value?.spells?.ids {
+                            if mode.isRift, let spells = store.champion(key, nil, mode, sample: .other)?.value?.spells?.ids {
                                 HStack(spacing: 4) { ForEach(spells, id: \.self) { SpellIcon(spell: DataDragon.shared.spell($0), size: 20) } }
                             }
                         } else {
@@ -574,10 +576,10 @@ private struct EnemyTeamSection: View {
                 }
             }
         }
-        .task(id: enemies.compactMap(\.championId).map(String.init).joined(separator: ",") + (BuildTier.filter(in: mode) ?? "")) {
+        .task(id: enemies.compactMap(\.championId).map(String.init).joined(separator: ",")) {
             guard mode.isRift else { return }
             for key in enemies.compactMap(\.championId) {
-                await store.ensureChampion(key, nil, mode)
+                await store.ensureChampion(key, nil, mode, sample: .other)
             }
         }
     }

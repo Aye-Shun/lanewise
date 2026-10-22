@@ -3,20 +3,25 @@ import SwiftUI
 /// The overlay panels' content in window styling, for a second screen or between deaths.
 struct GamePlanView: View {
     @Environment(GameMonitor.self) private var monitor
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         let mode = monitor.gameMode
         let hasLive = monitor.live != nil
+        // The left column is the live-only sections (and the loading screen's augments); with none, the right one takes the width.
+        let hasLeft = hasLive && (mode.showsCooldowns || mode.showsGold) || !GamePlanHUDSections.kinds(monitor: monitor, settings: settings).isEmpty
         DetailPage(maxWidth: nil) {
             MatchupCardSection(context: .gamePlan)
             SituationalItemsSection(context: .gamePlan)
             HStack(alignment: .top, spacing: 20) {
-                VStack(spacing: 20) {
-                    if hasLive && mode.showsCooldowns { section(.cooldowns) }
-                    if hasLive && mode.showsGold { section(.gold) }
-                    GamePlanHUDSections()
+                if hasLeft {
+                    VStack(spacing: 20) {
+                        if hasLive && mode.showsCooldowns { section(.cooldowns) }
+                        if hasLive && mode.showsGold { section(.gold) }
+                        GamePlanHUDSections()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .top)
                 }
-                .frame(maxWidth: .infinity, alignment: .top)
                 VStack(spacing: 20) {
                     if mode.showsBuilds { section(.build) }
                     if hasLive && mode.isRift { section(.farm) }

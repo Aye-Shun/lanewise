@@ -23,10 +23,11 @@ struct SituationalItemsSection: View {
 
         if settings.showSituationalItems, mode.metaMode != nil, !hidden, let champion {
             Group { content(champion: champion, enemies: enemies, mode: mode) }
-                .task(id: "\(champion)|\(enemies.map(String.init).joined(separator: ","))|\(mode.rawValue)|\(BuildTier.filter(in: mode) ?? "")") {
+                .task(id: "\(champion)|\(enemies.map(String.init).joined(separator: ","))|\(mode.rawValue)|\(BuildTier.filter(in: mode) ?? "")|\(monitor.localLockedIn)") {
                     // Damage types come from OP.GG where loaded (the class tags stand in until then); these are cached.
+                    guard await monitor.settledOnPick() else { return }
                     await store.ensureChampion(champion, monitor.myPosition, mode)
-                    for key in enemies { await store.ensureChampion(key, nil, mode) }
+                    for key in enemies { await store.ensureChampion(key, nil, mode, sample: .other) }
                 }
         }
     }
@@ -60,7 +61,7 @@ struct SituationalItemsSection: View {
 
     private func threats(meta: ChampionMeta, enemies: [Int], mode: GameMode) -> [SituationalThreat] {
         var types: [Int: DamageType] = [:]
-        for key in enemies { if let type = store.champion(key, nil, mode)?.value?.damageType { types[key] = type } }
+        for key in enemies { if let type = store.champion(key, nil, mode, sample: .other)?.value?.damageType { types[key] = type } }
         return SituationalItems.threats(enemies: enemies, meta: meta, damageTypes: types)
     }
 

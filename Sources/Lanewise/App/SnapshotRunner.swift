@@ -111,8 +111,10 @@ enum SnapshotRunner {
             let store = MetaStore.shared
             await store.ensureLaneMeta()
             await store.ensureChampion(monitor.myChampionId, monitor.myPosition, monitor.gameMode)
-            for key in monitor.allyChampions + monitor.enemyChampions {
-                await store.ensureChampion(key, nil, monitor.gameMode)
+            // Everyone else's, and the common page the top players' runes are compared with, are the default sample.
+            await store.ensureChampion(monitor.myChampionId, monitor.myPosition, monitor.gameMode, sample: .other)
+            for key in monitor.allyChampions + monitor.enemyChampions where key != monitor.myChampionId {
+                await store.ensureChampion(key, nil, monitor.gameMode, sample: .other)
             }
             // The demo lane is Ahri against Yasuo in mid; ARAM Mayhem has augments instead.
             let laneOpponent = monitor.laneOpponentChampion ?? DataDragon.shared.champion(named: "Yasuo")?.key
@@ -543,6 +545,24 @@ extension SnapshotRunner.Delegate {
         check("tier labels", labels == ["Emerald+", "Gold", "Emerald+", "Diamond+", "Master+", "All ranks"], labels.joined(separator: ", "))
         let offRift = [GameMode.aram, .aramMayhem, .urf, .nexusBlitz].map { BuildTier.filter(in: $0) ?? "nil" }
         check("tier outside the Rift", offRift == ["all", "all", "all", "all"], offRift.joined(separator: ","))
+        // Other players' champions: OP.GG's default sample in one request, in entries apart from the player's own.
+        let others = [GameMode.summonersRift, .flex, .aram, .aramMayhem, .urf].map { BuildTier.filter(in: $0, sample: .other) ?? "nil" }
+        check("tier for other players' champions", others == ["nil", "nil", "all", "all", "all"]
+                && MetaStore.championKey(103, .mid, .summonersRift, sample: .other) != MetaStore.championKey(103, .mid, .summonersRift),
+              others.joined(separator: ","))
+
+        // Lane prediction: with all five picks in, the last enemy takes the last lane even when the lane meta lists no rate for it.
+        let rates: [Int: [MetaPosition: Double]] = [1: [.top: 0.9], 2: [.jungle: 0.9], 3: [.adc: 0.9], 4: [.support: 0.9], 5: [.top: 0.2]]
+        func picks(_ keys: [Int]) -> [(champion: Int, position: MetaPosition?)] { keys.map { (champion: $0, position: nil) } }
+        let five = LanePrediction.assign(enemies: picks([1, 2, 3, 4, 5]), roleRates: rates, fallback: [:])
+        let four = LanePrediction.assign(enemies: picks([1, 2, 3, 5]), roleRates: rates, fallback: [:])
+        check("lane prediction by elimination", five[5] == .mid && five[1] == .top && five[4] == .support && four[5] == nil && four[1] == .top,
+              "five picks: " + five.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.rawValue)" }.joined(separator: ", ") + "; four picks leave 5 \(four[5]?.rawValue ?? "unassigned")")
+
+        // Division numbers on the top-players rows are Roman, like every other rank.
+        let board = #"{"leaderboard": [{"rank": 1, "summoner": {"game_name": "A", "tagline": "1", "league_stats": [{"game_type": "SOLORANKED", "tier_info": {"tier": "DIAMOND", "division": 1, "lp": 75}}]}}]}"#
+        let tierText = ProBuildsStore.parseLeaderboard(Data(board.utf8)).first?.tier
+        check("top players' rank text", tierText == "Diamond I · 75 LP", tierText ?? "nil")
 
         // First blood is announced next to its kill; either order gives one entry.
         let kill = #"{"EventID": 1, "EventName": "ChampionKill", "EventTime": 100.0, "KillerName": "A", "VictimName": "B"}"#
@@ -598,7 +618,10 @@ private struct OverlayGallery: View {
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
             VStack(alignment: .leading, spacing: 6) {
-                OverlayHost(window: .hud)
+                // As in the app, the HUD tile is up only when a module in it is (not at a Rift loading screen).
+                if OverlayManager.shared.visiblePanels.contains(where: { $0.window == .hud }) {
+                    OverlayHost(window: .hud)
+                }
                 OverlayHost(window: .hudTab)
             }
             OverlayHost(window: .lanes)

@@ -18,17 +18,17 @@ struct ProBuildsSection: View {
             let name = DataDragon.shared.champion(champion)?.name
             let load = ProBuildsStore.shared.builds(champion, region: region)
 
-            // The common rune page is what lock-in imports (unless that's off), so a pro page copied before it is replaced.
-            let common = store.champion(champion, monitor.myPosition, mode)?.value?.runes
+            // The common rune page the runes are copied onto: the default sample, as top players are mostly Emerald and above.
+            // Lock-in imports the common page too (unless that's off), so a page copied before it is replaced.
+            let common = store.champion(champion, monitor.myPosition, mode, sample: .other)?.value?.runes
             let swapped = ProBuildRunes.replacedAtLockIn(monitor: monitor, settings: settings)
-            let copiesRunes = load?.value?.contains { $0.runePage(common: common) != nil } == true
 
             InsetSection("Top players' builds", trailing: region,
-                         footer: open && load?.value?.isEmpty == false ? footer(swapNote: swapped && copiesRunes) : nil) {
+                         footer: open && load?.value?.isEmpty == false ? "Latest ranked game of the most-played accounts on this champion in the region." : nil) {
                 Button { open.toggle() } label: {
                     InsetRow(minHeight: 40) {
                         Image(systemName: "trophy").font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel).frame(width: 20)
-                        Text(name.map { "Recent games by top \($0) players" } ?? "Recent games by top players")
+                        Text(name.map { "Top \($0) players' builds" } ?? "Top players' builds")
                             .font(.system(size: 13))
                         Spacer()
                         Image(systemName: open ? "chevron.up" : "chevron.down")
@@ -47,21 +47,14 @@ struct ProBuildsSection: View {
             }
             .onAppear { if SnapshotHooks.proBuildsOpen { open = true } }
             // Only an open section asks OP.GG for anything, and not for every champion hovered past: the request
-            // waits out a short pause (a cancelled task never starts it; the preview has no requests to save).
-            .task(id: "\(open)|\(champion ?? 0)|\(region)|\(mode.rawValue)|\(monitor.status == .demo)") {
-                guard open else { return }
-                if monitor.status != .demo {
-                    try? await Task.sleep(for: .milliseconds(600))
-                    guard !Task.isCancelled else { return }
-                }
+            // waits out a short pause (a cancelled task never starts it).
+            .task(id: "\(open)|\(champion ?? 0)|\(region)|\(mode.rawValue)|\(monitor.status == .demo)|\(monitor.localLockedIn)") {
+                guard open, await monitor.settledOnPick() else { return }
+                async let page: Void = store.ensureChampion(champion, monitor.myPosition, mode, sample: .other)
                 await ProBuildsStore.shared.ensure(champion, region: region)
+                await page
             }
         }
-    }
-
-    private func footer(swapNote: Bool) -> String {
-        let text = "The most-played accounts on this champion in the region, with each one's latest ranked game and what they finished it with. OP.GG lists a game's keystone and rune trees but not its other runes, so the runes are copied when both trees match the common page; otherwise only the items are."
-        return swapNote ? text + " " + ProBuildRunes.swapNote : text
     }
 
     @ViewBuilder private func rows(_ champion: Int?, _ name: String?, _ region: String, _ load: MetaLoad<[ProBuild]>?,
@@ -206,7 +199,7 @@ private struct ProBuildRow: View {
         if page == nil {
             return "Adds an item set named “Lanewise pro: \(name)” to League. This game's rune trees differ from the common page, and OP.GG doesn't list its other runes, so no rune page is added."
         }
-        let added = "Adds an item set named “Lanewise pro: \(name)” and a rune page named “\(RunePageWriter.namePrefix + Self.runePageName(name))”, replacing the ones Lanewise added before. Your own pages and sets are never changed."
+        let added = "Adds an item set named “Lanewise pro: \(name)” and a rune page named “\(RunePageWriter.namePrefix + Self.runePageName(name))”, replacing the ones Lanewise added before. The keystone and trees are this game's; OP.GG doesn't list its other runes, so those come from the common page. Your own pages and sets are never changed."
         return swapped ? added + " " + ProBuildRunes.swapNote : added
     }
 

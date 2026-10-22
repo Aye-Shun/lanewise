@@ -41,7 +41,7 @@ enum DiscordDiagnostics {
             ("champ select", .init(phase: .champSelect, champion: champion, queueId: 400, queueName: "Normal Draft")),
             ("loading screen", .init(phase: .gameStart, champion: champion, queueId: 420, queueName: "Ranked Solo/Duo")),
             ("in game (ranked)", .init(phase: .inProgress, champion: champion, queueId: 420, queueName: "Ranked Solo/Duo", start: started)),
-            ("in game (ARAM Mayhem)", .init(phase: .inProgress, champion: champion, queueId: 2400, queueName: "ARAM: Mayhem", start: started)),
+            ("in game (ARAM Mayhem)", .init(phase: .inProgress, champion: champion, queueId: 2400, queueName: "ARAM Mayhem", start: started)),
             ("in game, champion unknown", .init(phase: .inProgress, champion: nil, queueId: 420, queueName: nil)),
             ("post game", .init(phase: .endOfGame, champion: champion, queueId: 420, queueName: nil)),
             ("idle", .init(phase: .idle, champion: nil, queueId: nil, queueName: nil)),
