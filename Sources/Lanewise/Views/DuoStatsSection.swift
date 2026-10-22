@@ -119,7 +119,7 @@ private struct PartnerRow: View {
                 if abs(diff) < 3 || partner.games < 3 {
                     Text("About the same").font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel)
                 } else {
-                    glyphText("\(abs(diff)) pts", glyph: diff > 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill", size: 13)
+                    glyphText("\(abs(diff)) points", glyph: diff > 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill", size: 13)
                         .foregroundStyle(diff > 0 ? Palette.positive : Palette.negative)
                 }
                 Text("overall \(Format.percent(overall))").font(.system(size: 11)).monospacedDigit()

@@ -147,10 +147,14 @@ struct HistoryRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(DataDragon.shared.champion(me.championId)?.name ?? "Champion")
                         .font(.system(size: 13, weight: .medium))
-                    Text("\(game.queueName) · \(Format.relative(game.createdAt))")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Palette.secondaryLabel)
-                        .lineLimit(1)
+                    // A narrow column shortens the queue name, never the age.
+                    HStack(spacing: 0) {
+                        Text(game.queueName).layoutPriority(-1)
+                        Text(" · \(Format.relative(game.createdAt))").fixedSize()
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.secondaryLabel)
+                    .lineLimit(1)
                 }
             }
             .frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
@@ -269,7 +273,7 @@ struct MatchDetailInspector: View {
                         }
                     }
 
-                    InsetSection("Your game") {
+                    InsetSection(store.isOwn ? "Your game" : "Their game") {
                         keyValue("KDA", "\(me.kills)/\(me.deaths)/\(me.assists) · \(Format.decimal(me.kda))")
                         RowDivider()
                         keyValue("CS", "\(me.cs) · \(String(format: "%.1f", game.csPerMinute))/min")

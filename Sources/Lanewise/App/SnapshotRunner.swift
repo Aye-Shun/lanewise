@@ -385,6 +385,21 @@ extension SnapshotRunner.Delegate {
         let reloaded = SessionStore(fileURL: file, announcesGames: false)
         check("saved to disk", reloaded.games.map(\.id) == store.games.map(\.id) && reloaded.games.first?.championId == 103,
               "\(reloaded.games.count) games read back from the file")
+        // A file that isn't a list of games (here a truncated one) is moved aside, so the next save can't replace it.
+        let temp = FileManager.default.temporaryDirectory
+        let damaged = temp.appendingPathComponent("lanewise-session-test-damaged-\(UUID().uuidString).json")
+        let wreck = Data(#"[{"id":1,"endedAt":"2026-10-"#.utf8)
+        try? wreck.write(to: damaged)
+        let recovered = SessionStore(fileURL: damaged, announcesGames: false)
+        let startedEmpty = recovered.games.isEmpty
+        recovered.record(game(5))
+        let asides = ((try? FileManager.default.contentsOfDirectory(at: temp, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix(damaged.lastPathComponent + ".corrupt-") }
+        let keptWreck = asides.first.flatMap { try? Data(contentsOf: $0) } == wreck
+        let rewritten = SessionStore(fileURL: damaged, announcesGames: false).games.map(\.id) == [5]
+        for url in asides + [damaged] { try? FileManager.default.removeItem(at: url) }
+        check("damaged file kept", startedEmpty && asides.count == 1 && keptWreck && rewritten,
+              "a truncated session.json gave an empty list, was moved to \(asides.first?.lastPathComponent.replacingOccurrences(of: damaged.lastPathComponent, with: "session.json") ?? "nowhere") with its \(wreck.count) bytes intact, and the next game was saved to a fresh file")
         let fileBefore = try? Data(contentsOf: file)
         store.loadDemo()
         store.record(game(99))
@@ -592,6 +607,16 @@ extension SnapshotRunner.Delegate {
         let before2 = log.entries.count
         if let live = GameMonitor.shared.live { log.ingest(live, gameId: 1, me: GameMonitor.shared.activeLivePlayer, opponent: GameMonitor.shared.laneOpponentLive, allyIsBlue: true) }
         check("same events again", log.entries.count == before2, "\(log.entries.count) entries after ingesting the same snapshot")
+        // A preview started in the middle of a real game takes the shared log over; the real one (bookmark included) is set aside and comes back.
+        log.addBookmark()
+        let kept = log.entries
+        log.setAside()
+        log.reset(gameId: 1)
+        let wiped = log.entries.isEmpty
+        log.putBack()
+        check("log kept through a preview", wiped && log.entries == kept && log.entries.contains { $0.kind == .bookmark },
+              "\(kept.count) entries (a bookmark among them) set aside, \(wiped ? "none" : "some") left for the preview, \(log.entries.count) back afterwards")
+        if let id = log.entries.first(where: { $0.kind == .bookmark })?.id { log.unmark(id) }
 
         // Hotkeys are system-wide, so they exist only while a game is on.
         let settings = AppSettings.shared

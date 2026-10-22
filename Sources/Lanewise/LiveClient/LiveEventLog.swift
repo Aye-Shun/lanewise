@@ -202,6 +202,49 @@ final class LiveEventLog {
         unsaved = false
     }
 
+    /// A real game's log, kept while a preview uses the shared one.
+    private struct Held {
+        var gameId: Int?
+        var entries: [Entry]
+        var goldSamples: [GoldSample]
+        var lastEventID: Int
+        var lastGameTime: Double
+        var lastSampledMinute: Int
+        var nextManualID: Int
+        var championId: Int?
+        var opponentChampionId: Int?
+        var queueId: Int?
+        var duration: Double
+    }
+
+    @ObservationIgnored private var held: Held?
+
+    /// A preview is about to take over the log in the middle of a real game: save what there is (bookmarks and marks
+    /// included, as when a connection drops) and keep the log to put back when the preview ends.
+    func setAside() {
+        finishGame()
+        held = Held(gameId: gameId, entries: entries, goldSamples: goldSamples, lastEventID: lastEventID, lastGameTime: lastGameTime,
+                    lastSampledMinute: lastSampledMinute, nextManualID: nextManualID, championId: championId,
+                    opponentChampionId: opponentChampionId, queueId: queueId, duration: duration)
+    }
+
+    /// The preview ended: the real game's log comes back, if one was set aside.
+    func putBack() {
+        guard let kept = held else { return }
+        held = nil
+        gameId = kept.gameId
+        entries = kept.entries
+        goldSamples = kept.goldSamples
+        lastEventID = kept.lastEventID
+        lastGameTime = kept.lastGameTime
+        lastSampledMinute = kept.lastSampledMinute
+        nextManualID = kept.nextManualID
+        championId = kept.championId
+        opponentChampionId = kept.opponentChampionId
+        queueId = kept.queueId
+        duration = kept.duration
+    }
+
     // MARK: - Reading events
 
     private struct Leads {

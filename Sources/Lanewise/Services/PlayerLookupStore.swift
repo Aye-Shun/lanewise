@@ -100,7 +100,7 @@ final class PlayerLookupStore {
         let store = MatchHistoryStore(owner: monitor.status == .demo ? "demo" : puuid)
         history = store
         state = .found(profile)
-        remember(profile.riotID ?? riotID)
+        if monitor.status != .demo { remember(profile.riotID ?? riotID) }  // a preview's sample players aren't kept
         await store.reload()
     }
 

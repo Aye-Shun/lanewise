@@ -289,7 +289,7 @@ private struct DragDownSection: View {
                     VStack(alignment: .trailing, spacing: 1) {
                         RatedPercent(value: drag.winrate, games: drag.games, size: 13)
                         if drag.gap > 0 {
-                            Text("\(drag.gap) pts under your average").font(.system(size: 11)).monospacedDigit()
+                            Text("\(drag.gap) \(drag.gap == 1 ? "point" : "points") under your average").font(.system(size: 11)).monospacedDigit()
                                 .foregroundStyle(Palette.secondaryLabel)
                         }
                     }
