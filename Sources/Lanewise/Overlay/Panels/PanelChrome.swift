@@ -132,8 +132,9 @@ struct PanelChrome<Content: View>: View {
                 Text(queue).sfont(10.5).foregroundStyle(Palette.secondaryLabel).lineLimit(1)
             }
         case .hud:
-            // A fixed hint (it doesn't change with Tab, so the tile never resizes).
-            if AppSettings.shared.enabledPanels.contains(where: { [.gold, .build].contains($0) }) {
+            // A fixed hint (it doesn't change with Tab, so the tile never resizes). Only on Summoner's Rift, where this
+            // tile is up without Tab: in ARAM Mayhem it holds just the augments, which show with Tab or on the loading screen.
+            if monitor.gameMode.isRift, AppSettings.shared.enabledPanels.contains(where: { [.gold, .build].contains($0) }) {
                 Text("Tab: gold, item").sfont(10).foregroundStyle(Palette.secondaryLabel).lineLimit(1)
             }
         case .hudTab:

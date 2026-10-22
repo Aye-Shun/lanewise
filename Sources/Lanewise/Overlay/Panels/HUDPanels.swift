@@ -6,6 +6,8 @@ import SwiftUI
 /// ring), rank and season win rate, notes, premade marks, and the lane's item-gold difference.
 struct LanesPanel: View {
     @Environment(GameMonitor.self) private var monitor
+    @Environment(MetaStore.self) private var store
+    @Environment(AppSettings.self) private var settings
     @Environment(\.overlayScale) private var scale
 
     var body: some View {
@@ -35,7 +37,28 @@ struct LanesPanel: View {
                     if isMine { RoundedRectangle(cornerRadius: 10 * scale, style: .continuous).fill(HUD.well) }
                 }
             }
+            if monitor.live == nil { LaneMatchupStrip() }
         }
+        .task(id: enemyRunesKey) {
+            // The usual page for each enemy, so the badge can tell when theirs isn't it.
+            for enemy in enemiesWithRunes {
+                await store.ensureChampion(DataDragon.shared.championKey(live: enemy), MetaPosition(clientPosition: enemy.position), monitor.gameMode)
+            }
+        }
+    }
+
+    /// Enemies whose runes the Lanes tile shows (the game reports them once it's live).
+    private var enemiesWithRunes: [LivePlayer] {
+        guard settings.showEnemyRunes, let live = monitor.live else { return [] }
+        let allyIsBlue = monitor.activeLivePlayer?.isBlueSide ?? monitor.myTeamIsBlue
+        return live.allPlayers.filter { $0.isBlueSide != allyIsBlue && $0.runes?.keystone?.id != nil }
+    }
+
+    private var enemyRunesKey: String {
+        let enemies = enemiesWithRunes
+        guard !enemies.isEmpty else { return "" }
+        return enemies.map { "\(DataDragon.shared.championKey(live: $0) ?? 0)\($0.position ?? "")" }.joined(separator: ",")
+            + monitor.gameMode.rawValue + (BuildTier.filter(in: monitor.gameMode) ?? "")
     }
 }
 
@@ -70,6 +93,7 @@ struct OverlayLane: Identifiable {
 
 struct LanePlayerCell: View {
     @Environment(GameMonitor.self) private var monitor
+    @Environment(AppSettings.self) private var settings
     @Environment(\.overlayScale) private var scale
     let slot: PlayerSlot?
     let live: LivePlayer?
@@ -96,6 +120,10 @@ struct LanePlayerCell: View {
 
     @ViewBuilder private func rankLine(_ insight: PlayerInsight?) -> some View {
         HStack(spacing: 4 * scale) {
+            // An enemy's runes sit before their rank (that line has room; the one below fills up with notes).
+            if mirrored, settings.showEnemyRunes, let live {
+                EnemyRuneBadge(player: live, position: MetaPosition(clientPosition: live.position))
+            }
             if let rank = insight?.profile.solo ?? nil, rank.isRanked {
                 Text(rank.shortTitle).sfont(12, .semibold).foregroundStyle(Palette.tier(rank.tier))
                 RatedPercent(value: rank.winrate, games: rank.games, size: 12)

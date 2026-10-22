@@ -4,13 +4,14 @@ import Observation
 import SwiftUI
 
 /// Decides what the overlay shows and owns its two windows: Lanes (loading-screen scouting) and
-/// the HUD, which stacks Spell Timers, CS/min, Gold Diff and Next Item in one tile.
+/// the HUD, which stacks Spell Timers, CS/min, Objectives, ARAM Augments, Gold Diff and Next Item in one tile.
 ///
-/// - Spell Timers and CS/min stay up during a Summoner's Rift game (timers so they can be
+/// - Spell Timers, CS/min and Objectives stay up during a Summoner's Rift game (timers so they can be
 ///   clicked any time; CS/min because it's one small row).
 /// - Gold Diff and Next Item appear while Tab is held (no permission needed), or always if
 ///   "Keep everything on screen" is on. The shop key can optionally toggle Next Item.
 /// - Lanes shows on the loading screen, and in game while Tab is held.
+/// - ARAM Mayhem augments show on the loading screen (own setting), and in game while Tab is held if the tile is on.
 /// - The × on a tile hides it until the next game. Move mode (⌃⇧M) shows everything so it can be
 ///   dragged; positions are saved separately for Summoner's Rift, ARAM and Arena.
 @Observable @MainActor
@@ -37,8 +38,12 @@ final class OverlayManager {
     @ObservationIgnored private var escapeWasDown = false
     @ObservationIgnored private var layout = "sr"
     @ObservationIgnored private var prefetchedKey: String?
+    /// Uptime of the last objective sound check (they run about once a second, off the key-polling tick).
+    @ObservationIgnored private var lastAlertCheck = 0.0
     /// Diagnostics only: stands in for the Tab key (previews otherwise always show everything).
     @ObservationIgnored var debugTabOverride: Bool?
+    /// Diagnostics only: the modules a snapshot shows instead of the saved ones (scenes never write settings).
+    @ObservationIgnored var debugPanels: Set<OverlayPanelKind>?
 
     /// Key polling only runs during a game; outside games Lanewise does no periodic overlay work
     /// and the windows are released.
@@ -51,6 +56,7 @@ final class OverlayManager {
             if shopLatched { shopLatched = false }
             if tabHeld { tabHeld = false }
             if !dismissed.isEmpty { dismissed = [] }
+            ObjectiveAlerts.shared.reset()
             if !isMoveMode { releaseWindows() }
         }
         refresh()
@@ -108,6 +114,13 @@ final class OverlayManager {
         } else if shopLatched {
             shopLatched = false
         }
+        if inGame {
+            let uptime = ProcessInfo.processInfo.systemUptime
+            if uptime - lastAlertCheck >= 1 {
+                lastAlertCheck = uptime
+                ObjectiveAlerts.shared.check(now: GameMonitor.shared.estimatedGameTime())
+            }
+        }
         refresh()
     }
 
@@ -116,8 +129,7 @@ final class OverlayManager {
         let settings = AppSettings.shared
         guard settings.overlayEnabled else { return [] }
         // Move mode shows every enabled module, even between games, so the windows can be placed.
-        // (Objectives and Augments have nothing to show yet, so they stay out of it. Track 2: drop the filter.)
-        if isMoveMode { return settings.enabledPanels.subtracting([.objectives, .augments]) }
+        if isMoveMode { return settings.enabledPanels }
         guard monitor.phase.isInGame else { return [] }
         let demo = monitor.status == .demo
         if settings.onlyOverGame && !demo && !GameWindow.isFrontmost { return [] }
@@ -128,7 +140,7 @@ final class OverlayManager {
         let shop = settings.showOnShopKey && shopLatched
 
         var result: Set<OverlayPanelKind> = []
-        for panel in settings.enabledPanels where !dismissed.contains(panel.window.dismissGroup) {
+        for panel in debugPanels ?? settings.enabledPanels where !dismissed.contains(panel.window.dismissGroup) {
             let supported: Bool
             switch panel {
             case .scout: supported = monitor.lobby != nil
@@ -136,7 +148,8 @@ final class OverlayManager {
             case .gold: supported = hasLive && mode.showsGold
             case .build: supported = mode.showsBuilds && monitor.myChampionId != nil
             case .farm: supported = hasLive && mode.isRift
-            case .objectives, .augments: supported = false
+            case .objectives: supported = hasLive && mode.isRift
+            case .augments: supported = hasLive && mode.hasAugments && monitor.myChampionId != nil
             }
             guard supported else { continue }
 
@@ -146,9 +159,16 @@ final class OverlayManager {
             case .cooldowns, .farm: visible = true
             case .gold: visible = held
             case .build: visible = held || shop
-            case .objectives, .augments: visible = true
+            case .objectives: visible = true
+            case .augments: visible = held
             }
             if visible { result.insert(panel) }
+        }
+        // The loading-screen augments have their own setting, so they show even with the Augments tile off
+        // (in game they only show if it's on).
+        if !hasLive, settings.showAugmentsOnLoading, mode.hasAugments, monitor.myChampionId != nil,
+           !dismissed.contains(OverlayPanelKind.augments.window.dismissGroup) {
+            result.insert(.augments)
         }
         return result
     }
