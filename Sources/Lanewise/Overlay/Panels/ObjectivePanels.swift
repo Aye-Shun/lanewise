@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Objectives
 
 /// When Dragon, Baron and any destroyed inhibitor are back: a countdown from the kills Riot announces, or
-/// "Up". Names and times only. Click Dragon or Baron once it's up to mark a kill you saw that the feed
+/// "Up". Names and times only. Click Dragon, Elder or Baron once it's up to mark a kill you saw that the feed
 /// hasn't reported (⌃⇧D and ⌃⇧N do the same); click a marked row to take the mark back.
 struct ObjectiveTimersPanel: View {
     @Environment(GameMonitor.self) private var monitor

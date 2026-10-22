@@ -114,7 +114,9 @@ struct CompositionReadout: View {
     private var damageTypes: [Int: DamageType] {
         var types: [Int: DamageType] = [:]
         for key in allies + enemies {
-            if let type = store.champion(key, nil, mode, sample: sample(key))?.value?.damageType { types[key] = type }
+            // Yours is stored under your lane (an off-role pick isn't at its usual position).
+            let position = key == champion ? GameMonitor.shared.myPosition : nil
+            if let type = store.champion(key, position, mode, sample: sample(key))?.value?.damageType { types[key] = type }
         }
         return types
     }

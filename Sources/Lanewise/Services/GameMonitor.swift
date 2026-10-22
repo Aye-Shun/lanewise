@@ -174,12 +174,13 @@ final class GameMonitor {
     /// Your lane: the one the queue assigns, else the one you chose on the pick board.
     var myLane: MetaPosition? { myPosition ?? chosenRole }
 
-    /// For a request about the champion you're hovering in champ select: waits out a short pause, so browsing past
-    /// champions doesn't ask OP.GG about each one. False when the task was cancelled meanwhile (the hover moved on).
+    /// For a request about the champion you're hovering in champ select: waits a little longer than one champ-select
+    /// poll (1.5 s), so a champion you only browse past is never asked about. False when the task was cancelled
+    /// meanwhile (the hover moved on).
     /// Locked in, the loading screen, in game and the preview don't wait.
     func settledOnPick() async -> Bool {
         guard phase == .champSelect, !localLockedIn, status != .demo else { return true }
-        try? await Task.sleep(for: .milliseconds(600))
+        try? await Task.sleep(for: .milliseconds(2000))
         return !Task.isCancelled
     }
 

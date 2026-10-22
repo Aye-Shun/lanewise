@@ -98,8 +98,9 @@ final class MetaStore {
 
     /// Loads popular data for a champion. With no position (enemies in champ select), the
     /// champion's most-played position is used. The player's own champion in Summoner's Rift and Flex asks for
-    /// their build tier and widens it (Emerald and above, then all ranks) when it has too few games; other
-    /// modes ask for all ranks once, and so does every `.other` champion (one request, no widening).
+    /// their build tier and widens it when it has too few games (Emerald and up widen to Emerald and above, then all ranks;
+    /// lower tiers go straight to all ranks). Everyone else's champion asks once for OP.GG's default (Emerald and above),
+    /// and modes other than the Rift ask for all ranks once; neither widens.
     func ensureChampion(_ champion: Int?, _ position: MetaPosition?, _ mode: GameMode, sample: ChampionSample = .mine) async {
         guard let champion, let modeName = mode.metaMode else { return }
         if position == nil { await ensureLaneMeta() }

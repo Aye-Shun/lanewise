@@ -70,7 +70,7 @@ you also get ban suggestions and each enemy's likely role and spells, plus:
 - **Situational items:** when the enemy team stacks healing, shields, tanks or one damage type, the late
   items from your champion's common builds that answer it, with the reason ("3 healers: anti-heal"). A few
   options, never a must-buy, and on Draft and Game Plan only, never on the in-game HUD.
-- **Pro and top-player builds:** the latest ranked game on your champion of up to five top players in a
+- **Top players' builds:** the latest ranked game on your champion of up to five top players in a
   region (a setting, KR by default; Master and above come first), with their result, KDA, keystone and
   items. *Use these runes and items* copies them to the client, and only when you click it. Loaded when
   you open the section.

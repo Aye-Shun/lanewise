@@ -99,6 +99,7 @@ extension SnapshotHooks {
         func panel(_ title: String, _ state: PlayerLookupStore.State) -> some View {
             let store = PlayerLookupStore()
             store.forceOPGG = true
+            if case .idle = state {} else { store.query = "Hide on bush#KR1" }
             store.showForPreview(state, source: .opgg(region: AppSettings.shared.effectiveLookupRegion))
             return VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.secondaryLabel)
