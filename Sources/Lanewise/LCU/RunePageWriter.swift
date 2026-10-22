@@ -1,7 +1,7 @@
 import Foundation
 
-/// Writes one app-owned rune page ("Lanewise: <champion>") and selects it. This is the only
-/// write Lanewise makes to the client, and it only runs after the user confirms it.
+/// Writes one app-owned rune page ("Lanewise: <champion>") and selects it. It only runs after the
+/// user turns on a switch for it or clicks Apply (or Use these runes and items).
 struct RunePageWriter {
     enum WriteError: LocalizedError {
         case incompletePage

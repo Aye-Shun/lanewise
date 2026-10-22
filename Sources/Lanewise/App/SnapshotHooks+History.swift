@@ -7,10 +7,11 @@ extension SnapshotHooks {
     /// Besides warming data for the scenes the runner knows (`history`, `history-detail`, `lookup`, `lookup-opgg`, `progress`),
     /// this answers four scenes of its own, which render or print and then end the process:
     /// `grade-test` (the sample games' grades), `history-timeline` (the timeline at the inspector's width and the card's) and
-    /// `lookup-states` (searching, no player found and can't look up). `lookup-test` is the OP.GG check: a real lookup of
-    /// a public pro (`--riot-id "Hide on bush#KR1" --region KR`), an unknown ID, and what the screen says offline, then the
-    /// Player Lookup screen as it ended up goes to the `--snapshot` file. It asks OP.GG for real, so run it with the network
-    /// on, and again inside `sandbox-exec` with the network denied to see the offline state.
+    /// `lookup-states` (searching, no player found and can't look up). `lookup-test` is the OP.GG check, and it contacts OP.GG
+    /// only with `--live`: a real lookup of a public pro (`--riot-id "Hide on bush#KR1" --region KR`), an unknown ID, and
+    /// what the screen says offline, then the Player Lookup screen as it ended up goes to the `--snapshot` file. Run it with
+    /// the network on, and again inside `sandbox-exec` with the network denied to see the offline state. Without `--live`
+    /// it only checks the messages.
     static func prepareHistory(_ scene: String) async {
         switch scene {
         case "history", "history-detail", "progress":
@@ -29,8 +30,8 @@ extension SnapshotHooks {
             await renderLookupStates()
             finish()
         case "lookup-test":
-            await LookupDiagnostics.run()
-            await renderLookupResult()
+            await LookupDiagnostics.run(live: isLive)
+            if isLive { await renderLookupResult() }
             finish()
         default:
             break
@@ -38,6 +39,9 @@ extension SnapshotHooks {
     }
 
     // MARK: - Helpers
+
+    /// `--live`: the scene may ask OP.GG about a real player. Without it nothing here goes over the network.
+    static var isLive: Bool { CommandLine.arguments.contains("--live") }
 
     private static func finish() -> Never {
         fflush(stdout)
@@ -178,7 +182,7 @@ extension SnapshotHooks {
 /// The OP.GG lookup check. Prints one line per check (`ok` or `FAIL`).
 @MainActor
 private enum LookupDiagnostics {
-    static func run() async {
+    static func run(live: Bool) async {
         func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
         func argument(_ name: String) -> String? {
             let arguments = CommandLine.arguments
@@ -191,7 +195,7 @@ private enum LookupDiagnostics {
         let name = String(riotID[..<hash])
         let tag = String(riotID[riotID.index(after: hash)...])
         let unknownID = "zzqxnotarealplayer9981#ZZQ9"
-        print("OP.GG lookup check: \(riotID) in \(region)")
+        print(live ? "OP.GG lookup check: \(riotID) in \(region)" : "OP.GG lookup check without --live: nothing is sent to OP.GG")
 
         // The lookup writes nothing to the disk cache and no recent search.
         let cacheFiles = { lookupFileCount(naming: name) }
@@ -217,6 +221,9 @@ private enum LookupDiagnostics {
         } else {
             check("unknown ID message", false, "not a notFound state")
         }
+
+        // Everything below asks OP.GG about a player, so it needs `--live`.
+        guard live else { return print("skip lookup: add --live to look up \(riotID) in \(region) on OP.GG, which sends them to OP.GG") }
 
         // A real lookup, end to end through the lookup store.
         let store = PlayerLookupStore.shared

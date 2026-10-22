@@ -65,8 +65,8 @@ you also get ban suggestions and each enemy's likely role and spells, plus:
   the enemy picks. The tip is only shown before the game; once the game is live, only facts remain.
 - **Builds from your rank:** runes, items and spells use games at your rank (Settings → General →
   *Builds from*: *My rank*, *Emerald and above* or *All ranks*), and widen, saying so, when there are too
-  few games: to Emerald and above if you're Emerald or higher, then to all ranks. Ranked Flex uses Flex
-  data; ARAM and other modes always use all ranks.
+  few games: to Emerald and above if you're Emerald or higher, then to all ranks (below Emerald, straight
+  to all ranks). Ranked Flex uses Flex data; ARAM and other modes always use all ranks.
 - **Situational items:** when the enemy team stacks healing, shields, tanks or one damage type, the late
   items from your champion's common builds that answer it, with the reason ("3 healers: anti-heal"). A few
   options, never a must-buy, and on Draft and Game Plan only, never on the in-game HUD.
@@ -88,7 +88,7 @@ A narrow column on the left edge of the screen (press ⌃⇧M to drag it somewhe
 |---|---|
 | **Spell Timers** | One row per enemy with their two summoner spells. Click a spell when you see it cast and it greys out and counts down live. Accounts for Ionian Boots; click again to clear. |
 | **CS/min** | Your CS per minute and total CS, plus the share of lane minions you've collected if you play top, mid or bot. |
-| **Objectives** | When Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces (times only). Click a Dragon or Baron row once it says *Up*, or press ⌃⇧D or ⌃⇧N, to mark a kill you saw. An optional sound plays shortly before a respawn. |
+| **Objectives** | When Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces (times only). Click a Dragon, Elder Dragon or Baron row once it says *Up*, or press ⌃⇧D or ⌃⇧N for Dragon or Baron, to mark a kill you saw. An optional sound plays shortly before a respawn. |
 | **ARAM Augments** *(off by default)* | ARAM Mayhem only: a reference list of the augments that perform well on your champion, from OP.GG. |
 | **Gold Diff** *(hold Tab)* | Item-gold lead over your lane opponent, the team difference, and a per-lane chart. |
 | **Next Item** *(hold Tab)* | The next item of the common build, adjusted to what you already own, with the gold you still need. |
@@ -197,7 +197,7 @@ afterwards. You can turn them off in Settings → Overlay → *Objectives*.
 |---|---|
 | League client local API (127.0.0.1) | Your account, rank, region, owned champions, friends (only to recognize duo partners in your own games), champ select, the game's players, match history, mastery and player lookups. Found through the client's lockfile, or its process arguments if League is installed outside /Applications. No API key. |
 | Live Client Data API (127.0.0.1:2999) | Riot's official in-game API: the clock, scores, items, summoner spells, runes and the event feed (kills, Dragon, Baron, towers, inhibitors). |
-| [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta, ARAM Mayhem augments and top players' recent builds. Champion names, roles, the game mode and your rank tier are sent, and for pro builds the region you pick in Settings. Your Riot ID and region are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours. |
+| [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta, ARAM Mayhem augments and top players' recent builds. Champion names, roles, the game mode and your rank tier are sent, and for pro builds the region you pick in Settings and then the Riot IDs of the public champion leaderboard's top players (nobody from your games). The Riot ID and region you search are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours. |
 | [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | Champion, item, rune and summoner spell data and icons. |
 | [CommunityDragon](https://communitydragon.org) | Icons for rune stat shards, which Data Dragon doesn't include. |
 | Discord app (local socket on this Mac) | Rich Presence, only if you turn on Discord status: your champion, mode and game time, sent to the Discord app running on this Mac and nowhere else. |
@@ -238,17 +238,23 @@ swift run Lanewise --demo                                # launch straight into 
 swift run Lanewise --snapshot /tmp/draft.png --scene draft --appearance light
 ```
 
-Snapshot scenes: `overview`, `history`, `history-detail`, `lookup`, `lookup-opgg`, `pool`, `progress`,
-`draft`, `pickboard`, `situational`, `probuilds`, `players`, `players-inspector`, `plan`, `plan-loading`,
-`scoreboard`, `settings`, `settings-general`, `overlays`, `overlays-aram`, `loading`, `loading-aram`,
-`menubar`, `tilt`. These render offscreen, without opening any windows. `--sort meta|matchup|teamFit|mine`
-picks the pick board's order in `pickboard`.
+Snapshot scenes: `overview`, `history`, `history-detail`, `history-timeline`, `lookup`, `lookup-opgg`,
+`lookup-states`, `pool`, `progress`, `draft`, `pickboard`, `situational`, `probuilds`, `players`,
+`players-inspector`, `plan`, `plan-loading`, `scoreboard`, `settings`, `settings-general`, `overlays`,
+`overlays-aram`, `loading`, `loading-aram`, `menubar`, `tilt`. These render offscreen, without opening any
+windows. `--sort meta|matchup|teamFit|mine` picks the pick board's order in `pickboard`.
 
 Diagnostic scenes print checks instead of rendering: `window-sizing`, `tab-stress` (overlay sizing),
 `timer-test` (spell timers), `objective-test` (objective timers), `decode-test` (the Live Client,
 analysis, matchup, augment and lane meta payloads decode, and the preview's event log), `mode-test` (which
-queue is which game mode), `session-test` (the session store: recording, saving and the sample day) and
-`discord-test` (the Rich Presence payloads for each preview phase, without connecting).
+queue is which game mode), `session-test` (the session store: recording, saving and the sample day),
+`grade-test` (the sample games' grades) and `discord-test` (the Rich Presence payloads for each preview phase,
+without connecting).
+
+`lookup-test` checks Player Lookup against OP.GG and contacts OP.GG only with `--live`. Then it looks up the
+Riot ID and region given by `--riot-id` and `--region` (a public pro, `Hide on bush#KR1` in KR, by default) and
+a made-up ID, so those are sent to OP.GG; nothing is cached or remembered, and the screen it ends on is
+written to the `--snapshot` file. Without `--live` it only checks the wording of its messages.
 
 ```
 Sources/Lanewise/

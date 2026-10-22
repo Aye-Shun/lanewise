@@ -167,7 +167,7 @@ struct GeneralSettings: View {
             } header: {
                 Text("Build data")
             } footer: {
-                Text("Widens to Emerald and above, then all ranks, when your rank has too few games. Flex games use Flex data; ARAM and other modes use all ranks.")
+                Text("When your rank has too few games, builds widen to Emerald and above (if you're Emerald or higher) and then to all ranks; below Emerald they go straight to all ranks. Flex games use Flex data; ARAM and other modes use all ranks.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
@@ -202,7 +202,7 @@ struct GeneralSettings: View {
             } header: {
                 Text("When you lock in a champion")
             } footer: {
-                Text("Lanewise uses the common setup for your champion and role. It only creates or replaces its own \"Lanewise: <champion>\" rune page and item set; your other pages and sets are never changed. In ARAM it follows rerolls and swaps.")
+                Text("Lanewise uses the common setup for your champion and role. It only creates or replaces its own \"Lanewise: <champion>\" rune page and item set, and sets your summoner spells; your other pages and sets are never changed. In ARAM it follows rerolls and swaps.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
@@ -475,9 +475,9 @@ struct OverlaySettings: View {
 struct PrivacySettings: View {
     private let rows: [(String, String, String)] = [
         ("desktopcomputer", "Player data", "Read from your League client on this Mac, including your friends list, only to spot duo partners in your games. Your client credentials never leave it."),
-        ("globe", "Builds and opponents", "From OP.GG's public API. Champion names, roles, game mode and your rank tier. Riot ID and region only when you look a player up without League running."),
+        ("globe", "Builds and opponents", "From OP.GG's public API. Champion names, roles, game mode and your rank tier. For top players' builds, the region you pick in Settings and the Riot IDs of the players on OP.GG's public champion leaderboard (nobody from your games). The Riot ID and region you search, only when you look a player up without League running."),
         ("photo.on.rectangle", "Icons and game data", "From Riot's Data Dragon, plus a few rune icons from CommunityDragon."),
-        ("square.and.pencil", "Changes to your client", "Only Lanewise's own rune page, when you lock in (if rune import is on) or click Apply. No accounts, no tracking."),
+        ("square.and.pencil", "Changes to your client", "Its own \"Lanewise: <champion>\" rune page and item set, and your summoner spells, when you lock in (each has its own switch); the rune page when you click Apply to Client; a pro build's own rune page and item set (or just the item set) when you click \"Use these runes and items\"; and accepting a match when auto-accept is on. Your other pages and sets are never touched. No accounts, no tracking."),
         ("internaldrive", "Game timelines and results", "Game timelines and your recent results (for the session and Progress) are stored on this Mac, never sent anywhere. The last 50 timelines and 300 results are kept; turn timelines off in General settings."),
         ("bubble.left", "Discord status", "Off unless you turn it on; sent only to the Discord app on this Mac."),
     ]
@@ -505,7 +505,7 @@ struct ReleaseNotesView: View {
     private let releases: [(String, [String])] = [
         ("1.2", [
             "Lane matchup: how your champion fares against your lane opponent, with runes, items, spells and a tip, before the game starts",
-            "Builds from your rank: runes, items and spells use games at your rank, widening to Emerald and above and then all ranks when there are too few. Flex games use Flex data",
+            "Builds from your rank: runes, items and spells use games at your rank, widening when there are too few games: to Emerald and above if you're Emerald or higher, then to all ranks (below Emerald, straight to all ranks). Flex games use Flex data",
             "Pick board: in champ select, the strongest champions for your role that are still available (the ones you don't own are dimmed), sorted by Meta, Matchup, Team fit or your own results",
             "Enemy runes on the Lanes tile, with a note when someone isn't on their usual keystone",
             "Objectives: when Dragon, Baron and inhibitors respawn, with an optional sound. Press ⌃⇧D or ⌃⇧N to mark a kill you saw",
