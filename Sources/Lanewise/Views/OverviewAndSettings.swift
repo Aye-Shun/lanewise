@@ -408,7 +408,7 @@ struct OverlaySettings: View {
             } header: {
                 Text("When tiles appear")
             } footer: {
-                Text("Spell Timers and CS/min stay visible during Summoner's Rift games.")
+                Text("Spell Timers, CS/min and Objectives stay visible during Summoner's Rift games.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
@@ -506,16 +506,16 @@ struct ReleaseNotesView: View {
         ("1.2", [
             "Lane matchup: how your champion fares against your lane opponent, with runes, items, spells and a tip, before the game starts",
             "Builds from your rank: runes, items and spells use games at your rank, widening to Emerald and above and then all ranks when there are too few. Flex games use Flex data",
-            "Pick board: in champ select, the strongest champions for your role that are still available and that you own, sorted by Meta, Matchup, Team fit or your own results",
+            "Pick board: in champ select, the strongest champions for your role that are still available (the ones you don't own are dimmed), sorted by Meta, Matchup, Team fit or your own results",
             "Enemy runes on the Lanes tile, with a note when someone isn't on their usual keystone",
             "Objectives: when Dragon, Baron and inhibitors respawn, with an optional sound. Press ⌃⇧D or ⌃⇧N to mark a kill you saw",
             "ARAM Mayhem augments that perform well on your champion, at the loading screen and optionally in game",
-            "Game grade: a letter for fighting, farming and vision after every game, compared with your recent games",
+            "Game grade: an overall letter and one each for combat, damage, farming, vision, survival and teamplay after Summoner's Rift and ARAM games, with your recent average beside each number",
             "Champion Pool: your champions by role, which are strong this patch and which drag you down",
             "Game timeline: kills, objectives and the gold lead of each game, kept for your last 50 games. Press ⌃⇧B in game to mark a moment",
             "Player Lookup works without League running: pick a region and search any Riot ID",
             "Situational items: when the enemy stacks healing, shields, tanks or one damage type, the late item that answers it and why",
-            "Pro and top-player builds: recent games by top Master+ players on your champion, and one click copies their runes and items to the client",
+            "Pro and top-player builds: the latest ranked game of top players on your champion in a region, and one click copies their runes and items to the client",
             "Win-rate calendar and skill radar: your last weeks by day, and how you fight, farm and keep vision over your last 20 games, on the new Progress screen (⌘9)",
             "Improvement challenges: one goal over your next 5 games, such as fewer deaths or more CS per minute, done when you hit it in 3",
             "Duo partners: your win rate and stats with each friend you queue with",

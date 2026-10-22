@@ -9,7 +9,7 @@ enum OverlayPanelKind: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// HUD modules, top to bottom. The always-visible ones (Spell Timers, CS/min) come first so
+    /// HUD modules, top to bottom. The always-visible ones (Spell Timers, CS/min, Objectives) come first so
     /// they never move when the Tab-only modules appear below them.
     static let hudModules: [OverlayPanelKind] = [.cooldowns, .farm, .objectives, .augments, .gold, .build]
 
