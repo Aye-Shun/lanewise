@@ -52,7 +52,7 @@ enum OverlayPanelKind: String, CaseIterable, Identifiable {
         case .gold: "Item gold against your lane opponent, plus team totals."
         case .build: "The next item in a common build, adjusted to what you own."
         case .farm: "A small row with your CS per minute, total CS and share of lane minions."
-        case .objectives: "When Dragon, Baron and inhibitors come back, counted from the kills Riot announces. Click a row to mark a kill you saw."
+        case .objectives: "When Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces. Once a Dragon, Elder Dragon or Baron row says Up, click it to mark a kill you saw."
         case .augments: "ARAM Mayhem only: augments that perform well on your champion, from OP.GG, as a reference list."
         }
     }

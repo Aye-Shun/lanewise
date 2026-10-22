@@ -4,11 +4,12 @@ import SwiftUI
 /// Renders screens with demo data to PNG files without showing any window, for checking the
 /// UI without a running game: `Lanewise --snapshot out.png --scene draft`.
 ///
-/// Scenes: overview, history, history-detail, lookup, lookup-opgg, pool, progress, draft, pickboard, situational,
-/// probuilds, players, players-inspector, plan, plan-loading, scoreboard, settings, settings-general, overlays,
-/// overlays-aram, loading, loading-aram, menubar, tilt.
+/// Scenes: overview, history, history-detail, history-timeline, lookup, lookup-opgg, lookup-states, pool, progress,
+/// draft, pickboard, situational, probuilds, players, players-inspector, plan, plan-loading, scoreboard, settings,
+/// settings-general, overlays, overlays-aram, loading, loading-aram, menubar, tilt.
 /// Diagnostics (they print instead of rendering): timer-test, tab-stress, window-sizing, objective-test,
-/// decode-test, mode-test, session-test, discord-test.
+/// decode-test, mode-test, session-test, grade-test, discord-test, and lookup-test, which asks OP.GG about
+/// `--riot-id` only with `--live`.
 /// Add `--appearance light` to render the light appearance, and `--sort meta|matchup|teamFit|mine` to
 /// pick the pick board's order in `pickboard`. Scenes never write settings.
 @MainActor
@@ -77,6 +78,11 @@ enum SnapshotRunner {
             }
             if scene == "discord-test" {
                 await DiscordDiagnostics.run()
+                return
+            }
+            if scene == "lookup-test" && !SnapshotHooks.isLive {
+                // Nothing may ask OP.GG without --live, so the build data other scenes warm is skipped too.
+                await SnapshotHooks.prepareHistory(scene)
                 return
             }
 
