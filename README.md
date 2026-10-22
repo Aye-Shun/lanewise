@@ -17,7 +17,7 @@ delete it, and remove it from System Settings → General → Login Items.
   <img src="docs/screenshots/overlay.png" alt="The in-game HUD (left) and the Lanes tile as it appears in game while Tab is held (right)" width="640">
 </p>
 
-- **Native:** Swift and SwiftUI, a ~3 MB download that idles at 0% CPU
+- **Native:** Swift and SwiftUI, a ~5 MB download that idles at 0% CPU
 - **Hands off the game:** only Riot's local APIs (the League client's local API and the official
   Live Client Data API); no code injection, no memory reading, no automation of gameplay
 - **Mac-like:** light and dark appearance, your system accent color, a sidebar, an inspector, ⌘ shortcuts
