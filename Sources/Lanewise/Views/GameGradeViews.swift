@@ -96,7 +96,7 @@ struct GameGradeSection: View {
                 }
                 ForEach(grade.facets) { facet in
                     RowDivider()
-                    FacetRow(facet: facet, rankLabel: rankLabel, isOwn: store.isOwn)
+                    FacetRow(facet: facet, rankLabel: rankLabel, isOwn: store.isOwn, pool: GameGrade.role(of: game) == .aram ? "ARAM" : "Rift")
                 }
             }
             .task(id: game.gameId) {
@@ -136,6 +136,8 @@ private struct FacetRow: View {
     let rankLabel: String?
     /// Your own game: the comparison is with your other games, otherwise with the player's.
     let isOwn: Bool
+    /// The games the average is over: "Rift" with Rift, "ARAM" with ARAM (the post-game card's averages take every queue).
+    let pool: String
 
     var body: some View {
         InsetRow(minHeight: 44) {
@@ -152,11 +154,11 @@ private struct FacetRow: View {
         }
     }
 
-    /// "Your average 2.4 · Gold average 2.9" ("Their average" for a looked-up player), with "—" where there is no rank average.
+    /// "Your Rift average 2.4 · Gold average 2.9" ("Their Rift average" for a looked-up player); the rank average only where there is one.
     private var comparison: String? {
         var parts: [String] = []
-        if let average = facet.yourAverage { parts.append("\(isOwn ? "Your" : "Their") average \(Self.number(average, facet.kind))") }
-        if let rankLabel { parts.append("\(rankLabel) average \(facet.rankAverage.map { Self.number($0, facet.kind) } ?? "—")") }
+        if let average = facet.yourAverage { parts.append("\(isOwn ? "Your" : "Their") \(pool) average \(Self.number(average, facet.kind))") }
+        if let rankLabel, let rank = facet.rankAverage { parts.append("\(rankLabel) average \(Self.number(rank, facet.kind))") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -166,7 +168,7 @@ private struct FacetRow: View {
         let better = facet.kind == .survival ? diff <= 0 : diff >= 0
         return glyphText(Self.number(abs(diff), facet.kind), glyph: diff >= 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill", size: 11, weight: .medium)
             .foregroundStyle(better ? Palette.positive : Palette.negative)
-            .help("\(diff >= 0 ? "Above" : "Below") \(isOwn ? "your" : "their") average")
+            .help("\(diff >= 0 ? "Above" : "Below") \(isOwn ? "your" : "their") \(pool) average")
     }
 
     private static func number(_ value: Double, _ kind: GameGrade.Kind) -> String {

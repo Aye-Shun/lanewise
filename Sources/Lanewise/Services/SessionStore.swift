@@ -116,8 +116,20 @@ final class SessionStore {
         guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let stored = (try? decoder.decode([Lossy<Game>].self, from: data)) ?? []
+        guard let stored = try? decoder.decode([Lossy<Game>].self, from: data) else {
+            // Not a list of games (damaged, or edited by hand): move it aside so the next save() can't replace it.
+            if !data.isEmpty { setAside(fileURL) }
+            return []
+        }
         return stored.compactMap(\.value).sorted { $0.endedAt > $1.endedAt }
+    }
+
+    /// session.json.corrupt-<date>, next to the original.
+    private func setAside(_ fileURL: URL) {
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let aside = fileURL.appendingPathExtension("corrupt-\(stamp)")
+        guard (try? FileManager.default.moveItem(at: fileURL, to: aside)) != nil else { return }
+        NSLog("Lanewise: %@ couldn't be read; kept as %@", fileURL.lastPathComponent, aside.lastPathComponent)
     }
 
     private func save() {

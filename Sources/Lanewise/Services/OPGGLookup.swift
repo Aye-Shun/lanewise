@@ -13,7 +13,8 @@ enum OPGGLookup {
     }
 
     /// What OP.GG needs to open one game again: its opaque string id, the time it was created and the region.
-    private struct GameRef {
+    /// The lookup's `MatchHistoryStore` keeps them (by the Int id the app uses for the game), so they go with it.
+    struct GameRef {
         let id: String
         let createdAt: String
         let region: String
@@ -21,8 +22,6 @@ enum OPGGLookup {
     }
 
     private static let keepFor: TimeInterval = 300
-    /// The games shown so far, by the stable Int id the app uses for them.
-    private static var references: [Int: GameRef] = [:]
 
     // MARK: - Calls
 
@@ -58,8 +57,8 @@ enum OPGGLookup {
         return Profile(profile: profile, proName: alias)
     }
 
-    /// The newest games, 5 to 20 of them, newest first.
-    static func matches(gameName: String, tagLine: String, region: String, limit: Int = 20) async throws -> [HistoryGame] {
+    /// The newest games, 5 to 20 of them, newest first, and what opens each one again.
+    static func matches(gameName: String, tagLine: String, region: String, limit: Int = 20) async throws -> (games: [HistoryGame], references: [Int: GameRef]) {
         let data = try await OPGGClient.shared.call(
             tool: "lol_list_summoner_matches",
             arguments: ["game_name": .string(gameName), "tag_line": .string(tagLine), "region": .string(region),
@@ -77,6 +76,7 @@ enum OPGGLookup {
             throw OPGGClient.OPGGError.badResponse
         }
         let riotID = "\(gameName)#\(tagLine)"
+        var references: [Int: GameRef] = [:]
         let games = history.compactMap(\.value).compactMap { entry -> HistoryGame? in
             guard let id = entry.id, let created = entry.createdAt.flatMap(date), let seconds = entry.gameLengthSecond else { return nil }
             let participants = (entry.participants ?? []).compactMap(\.value)
@@ -89,13 +89,12 @@ enum OPGGLookup {
             return HistoryGame(gameId: gameId, createdAt: created.addingTimeInterval(-Double(seconds)), durationSeconds: seconds, queueId: queue(type), mapId: map(entry.gameMap),
                                gameMode: type.isEmpty ? nil : type, me: me, endedInRemake: mine.stats?.result?.uppercased() == "REMAKE")
         }
-        return games.sorted { $0.createdAt > $1.createdAt }
+        return (games.sorted { $0.createdAt > $1.createdAt }, references)
     }
 
-    /// All ten players of one game from a game the list returned (by the id the app uses for it).
-    static func gameDetail(gameId: Int) async throws -> GameDetail {
-        guard let reference = references[gameId] else { throw OPGGClient.OPGGError.badResponse }
-        return try await gameDetail(id: reference.id, createdAt: reference.createdAt, region: reference.region, focus: reference.riotID)
+    /// All ten players of one game from the list.
+    static func gameDetail(_ reference: GameRef) async throws -> GameDetail {
+        try await gameDetail(id: reference.id, createdAt: reference.createdAt, region: reference.region, focus: reference.riotID)
     }
 
     /// `focus` is the Riot ID of the player whose game it is, so OP.GG can say which row is theirs.

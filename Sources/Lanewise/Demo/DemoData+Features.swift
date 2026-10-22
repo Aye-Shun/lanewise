@@ -87,12 +87,14 @@ extension DemoData {
 
     // MARK: - Session
 
-    /// The sample session, newest first: today's five games (two wins, then three losses: 18 LP down and a
-    /// three-game losing streak, so the break reminder has something to show), and twenty older ones over the
-    /// last three weeks. Today's games are spread over the time since 5 AM, so they count as today at any hour.
-    static func sessionGames(now: Date = Date()) -> [SessionStore.Game] {
-        let dayStart = SessionStore.dayStart(at: now)
-        let window = now.timeIntervalSince(dayStart)
+    /// The id of the newest of today's sample games; the others follow.
+    static let todayGameId = 7_100_000
+
+    /// Today's five sample games, newest first: two wins, then three losses (18 LP down and a three-game losing
+    /// streak, so the break reminder has something to show). They are spread over the time since 5 AM, so they count
+    /// as today at any hour. The sample history starts with the same games.
+    static func todayGames(now: Date = Date()) -> [SessionStore.Game] {
+        let window = now.timeIntervalSince(SessionStore.dayStart(at: now))
         // Champion, win, LP, kills/deaths/assists, CS, minutes, and how far back in today's window it ended.
         let today: [(champion: Int, win: Bool, lp: Int, kda: (Int, Int, Int), cs: Int, minutes: Int, back: Double)] = [
             (103, false, -18, (3, 8, 5), 171, 27, 0.05),
@@ -101,13 +103,19 @@ extension DemoData {
             (103, true, 19, (9, 3, 8), 236, 29, 0.58),
             (157, true, 20, (11, 4, 6), 219, 26, 0.76),
         ]
-        var games = today.enumerated().map { index, game in
+        return today.enumerated().map { index, game in
             SessionStore.Game(
-                id: 7_100_000 + index, endedAt: now.addingTimeInterval(-window * game.back), championId: game.champion, queueId: 420,
+                id: todayGameId + index, endedAt: now.addingTimeInterval(-window * game.back), championId: game.champion, queueId: 420,
                 win: game.win, remake: false, lpDelta: game.lp, kills: game.kda.0, deaths: game.kda.1, assists: game.kda.2,
                 cs: game.cs, durationSec: game.minutes * 60, visionScore: 18 + index * 3, damage: game.minutes * 640
             )
         }
+    }
+
+    /// The sample session, newest first: today's five games, and twenty older ones over the last three weeks.
+    static func sessionGames(now: Date = Date()) -> [SessionStore.Game] {
+        let dayStart = SessionStore.dayStart(at: now)
+        var games = todayGames(now: now)
 
         var rng = SeededGenerator(seed: 21)
         // Days before today, hours into that day, and the queue (LP is only known for ranked).

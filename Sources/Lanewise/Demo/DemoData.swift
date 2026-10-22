@@ -224,7 +224,7 @@ enum DemoData {
         let recent = HistorySummary(others)
         let minutes = others.reduce(0.0) { $0 + Double($1.durationSeconds) / 60 }
         return PostGameSummary(
-            game: game, lpChange: game.me.win ? 21 : -17,
+            game: game, lpChange: todayGames().first?.lpDelta ?? (game.me.win ? 21 : -17),
             rankAfter: RankInfo(tier: "GOLD", division: "I", leaguePoints: 75, wins: 65, losses: 52), promotion: nil,
             averageKDA: recent.kda, averageCSPerMinute: recent.csPerMinute,
             averageDamagePerMinute: minutes > 0 ? Double(others.reduce(0) { $0 + $1.me.damage }) / minutes : nil
@@ -247,14 +247,23 @@ enum DemoData {
         return slots + [3340]
     }
 
-    /// The sample player's recent games, built from the same seeded matches the Players screen uses.
+    /// The sample player's recent games, built from the same seeded matches the Players screen uses, except that the
+    /// newest five are today's session games (same ids, results and times), so the Progress calendar and the menu bar
+    /// tell the same story about today.
     @MainActor
     static func history() -> [HistoryGame] {
         guard let matches = scenario().profiles["demo-2"]?.matches else { return [] }
+        let today = todayGames()
         var rng = SeededGenerator(seed: 7)
-        return matches.enumerated().map { index, match in
-            let aram = index % 7 == 3
-            let queue = aram ? 450 : (index % 5 == 4 ? 440 : 420)
+        return matches.enumerated().map { index, seeded in
+            let session = index < today.count ? today[index] : nil
+            let match = session.map {
+                MatchSummary(gameId: $0.id, teamId: seeded.teamId, championId: $0.championId, win: $0.win, kills: $0.kills,
+                             deaths: $0.deaths, assists: $0.assists, cs: $0.cs, durationSeconds: $0.durationSec, queueId: $0.queueId,
+                             mapId: 11, createdAt: $0.endedAt.addingTimeInterval(-Double($0.durationSec)), endedInRemake: false)
+            } ?? seeded
+            let aram = session == nil && index % 7 == 3
+            let queue = session?.queueId ?? (aram ? 450 : (index % 5 == 4 ? 440 : 420))
             let minutes = match.durationSeconds / 60
             let me = HistoryPlayer(
                 id: 1, puuid: "demo-2", name: "Moonlit Fox#NA1", championId: match.championId, teamId: match.teamId,
@@ -274,7 +283,9 @@ enum DemoData {
     /// Ten sample players for a history game, with the sample player on their real team.
     @MainActor
     static func gameDetail(for game: HistoryGame) -> GameDetail {
-        var rng = SeededGenerator(seed: UInt64(game.gameId))
+        // Today's games stand in for the five newest seeded ones and are drawn the same way, so the lineups don't move.
+        let seed = (todayGameId..<todayGameId + 100).contains(game.gameId) ? 7_000_000 + 2 * 100 + game.gameId % 100 : game.gameId
+        var rng = SeededGenerator(seed: UInt64(seed))
         let minutes = game.durationSeconds / 60
         var champions = championPool.filter { $0 != game.me.championId }.shuffled(using: &rng)
         let drawn: [Teammate] = specs.enumerated().filter { $0.offset != 2 }

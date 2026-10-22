@@ -8,12 +8,16 @@ enum ProgressHistory {
     /// Pages beyond the first that one call will ask for (the pool needs 3 pages in all).
     private static let extraPages = 2
 
+    /// A list refreshed this recently isn't fetched again, so the sections that start together (and a quick reopen)
+    /// share one request.
+    private static let freshFor: TimeInterval = 60
+
     /// Brings `store` up to `count` games, or to the end of the history. Waits for a load already under way
     /// (the Progress screen's sections start together) instead of skipping its page.
     static func load(_ store: MatchHistoryStore, atLeast count: Int) async {
         await idle(store)
         // The first visit loads from the start; later ones only add what's new, so the details already read stay.
-        if store.games.isEmpty { await store.refreshIfNeeded() } else { await store.refreshLatest() }
+        if store.games.isEmpty { await store.refreshIfNeeded() } else if !store.isFresh(within: freshFor) { await store.refreshLatest() }
         var pages = 0
         while store.games.count < count, !store.reachedEnd, pages < extraPages, !Task.isCancelled {
             await idle(store)

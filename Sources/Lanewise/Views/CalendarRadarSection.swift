@@ -15,9 +15,7 @@ struct CalendarRadarSection: View {
             radarSection.frame(width: 300, alignment: .topLeading)
         }
         .task(id: monitor.me?.puuid ?? monitor.status.debugName) {
-            // The first visit loads from the start; later ones only add what's new, so the games and the details already read stay.
-            if store.games.isEmpty { await store.refreshIfNeeded() } else { await store.refreshLatest() }
-            await store.loadPages(3)
+            await ProgressHistory.load(store, atLeast: ChampionPoolView.gamesToLoad)  // one refresh, shared with the other sections
             await GameGrade.ensureRoles(for: store.games)  // games with no position are graded on the champion's usual role
         }
     }

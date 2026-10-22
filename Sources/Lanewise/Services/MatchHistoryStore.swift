@@ -49,6 +49,8 @@ final class MatchHistoryStore {
     /// Whose history is loaded: a PUUID, or "demo" for the preview.
     @ObservationIgnored private var owner: String?
     @ObservationIgnored private var loadedAt: Date?
+    /// What opens each game of an OP.GG lookup again, by game id.
+    @ObservationIgnored private var opggReferences: [Int: OPGGLookup.GameRef] = [:]
     /// Callers of `loadPages` waiting for a load that is already running; resumed when it ends.
     @ObservationIgnored private var idleWaiters: [CheckedContinuation<Void, Never>] = []
 
@@ -86,6 +88,11 @@ final class MatchHistoryStore {
         await loadMore()
     }
 
+    /// The list was loaded or refreshed for the current player within the last `seconds`.
+    func isFresh(within seconds: TimeInterval) -> Bool {
+        owner == currentOwner && loadedAt.map { Date().timeIntervalSince($0) < seconds } == true
+    }
+
     /// Fetches the newest page and merges it in without clearing the list (used after a game).
     func refreshLatest() async {
         guard let owner = currentOwner, owner != "demo", !isLoading else { return }
@@ -117,7 +124,8 @@ final class MatchHistoryStore {
             do {
                 let page = try await OPGGLookup.matches(gameName: gameName, tagLine: tagLine, region: region, limit: Self.pageSize)
                 guard owner == self.owner else { return }  // the player changed while loading
-                games = page
+                games = page.games
+                opggReferences = page.references
                 error = nil
             } catch {
                 self.error = OPGGLookup.message(for: error)
@@ -165,8 +173,12 @@ final class MatchHistoryStore {
             return
         }
         if case .opgg = source {
+            guard let reference = opggReferences[gameId] else {
+                details[gameId] = .failed(OPGGLookup.message(for: OPGGClient.OPGGError.badResponse))
+                return
+            }
             do {
-                details[gameId] = .loaded(try await OPGGLookup.gameDetail(gameId: gameId))
+                details[gameId] = .loaded(try await OPGGLookup.gameDetail(reference))
             } catch {
                 details[gameId] = .failed(OPGGLookup.message(for: error))
             }

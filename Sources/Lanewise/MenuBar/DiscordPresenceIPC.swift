@@ -122,7 +122,9 @@ final class DiscordIPC: @unchecked Sendable {
                     reader.setCancelHandler { Darwin.close(socket) }
                     source = reader
                     reader.resume()
-                    return true
+                    // Frames bundled with READY (a ping) are answered now; no read event fires for bytes already taken.
+                    process()
+                    return descriptor >= 0
                 }
                 Darwin.close(socket)
             }
@@ -171,6 +173,11 @@ final class DiscordIPC: @unchecked Sendable {
             drop()
             return
         }
+        process()
+    }
+
+    /// Answers the pings and notices the close among the complete frames in `inbox`.
+    private func process() {
         guard let frames = Self.takeFrames(from: &inbox) else {
             drop()
             return

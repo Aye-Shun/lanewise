@@ -11,7 +11,12 @@ private extension LiveEventLog.Entry {
     /// Kills and deaths of yours, objectives and bookmarks; everything but the other players' kills.
     var isKeyMoment: Bool { (isKill && involvesMe) || isObjective || kind == .bookmark }
 
+    /// An objective the enemy took is the outline of the glyph, so the team isn't told by colour alone.
     var symbol: String {
+        isObjective && byAlly == false ? filledSymbol.replacingOccurrences(of: ".fill", with: "") : filledSymbol
+    }
+
+    private var filledSymbol: String {
         switch kind {
         case .championKill, .firstBlood: isMyKill ? "arrowtriangle.up.fill" : isMyDeath ? "arrowtriangle.down.fill" : involvesMe ? "diamond.fill" : "circle.fill"
         case .dragon: "flame.fill"
@@ -363,7 +368,10 @@ struct TimelineBody: View {
                 legendItem("arrowtriangle.down.fill", "your death", Palette.negative)
                 legendItem("diamond.fill", "assist", Palette.secondaryLabel)
             }
-            legendItem("flame.fill", "objectives: green your team, red theirs", Palette.secondaryLabel)
+            HStack(spacing: 10) {
+                legendItem("flame.fill", "objective, your team", Palette.positive)
+                legendItem("flame", "objective, theirs", Palette.negative)
+            }
         }
         .font(.system(size: 10))
         .foregroundStyle(Palette.secondaryLabel)

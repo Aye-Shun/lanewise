@@ -270,6 +270,8 @@ final class GameMonitor {
     }
 
     func enterDemo(_ stage: DemoStage = .inGame, mode: DemoMode = .ranked) {
+        // The preview reuses the event log: a real game in progress keeps its own (saved now, and back when it ends).
+        if phase.isInGame, status == .connected { LiveEventLog.shared.setAside() }
         stop()
         client = nil
         let demo = mode == .aramMayhem ? DemoData.aramMayhemLobby() : DemoData.scenario()
@@ -341,6 +343,7 @@ final class GameMonitor {
         AccountStore.shared.clear()
         SessionStore.shared.clearDemo()
         LiveEventLog.shared.reset(gameId: nil)
+        LiveEventLog.shared.putBack()
         start()
     }
 
@@ -664,11 +667,14 @@ final class GameMonitor {
         let snapshot = await LiveClientAPI.allGameData()
         // Keep the last snapshot through a single missed poll so the overlay doesn't blink.
         if let snapshot {
+            let first = live == nil
             live = snapshot
             liveReceivedAt = Date()
             LiveEventLog.shared.ingest(snapshot, gameId: gameId, me: activeLivePlayer, opponent: laneOpponentLive,
                                        allyIsBlue: activeLivePlayer?.isBlueSide ?? myTeamIsBlue)
             await fillMissingPlayers(from: snapshot, client: client)
+            // A game joined mid-way was sent to Discord without its champion and clock; they are known now.
+            if first { DiscordPresence.shared.liveDataArrived() }
         } else if Date().timeIntervalSince(liveReceivedAt) > 6 {
             live = nil
         }

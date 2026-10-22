@@ -19,7 +19,8 @@ enum DiscordDiagnostics {
     }
 
     /// The `discord-test` snapshot scene: prints the frames Rich Presence would send for each phase of the previews, and
-    /// checks the rules around them. It never connects to Discord, and it never changes a setting.
+    /// checks the rules around them. It never connects to Discord (the one socket check talks to a fake one in a folder of
+    /// its own), and it never changes a setting.
     @MainActor
     static func run() async {
         func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
@@ -73,6 +74,8 @@ enum DiscordDiagnostics {
         check("partial frame", first?.count == 1 && partial.count == 5, "\(first?.count ?? 0) frame taken, the 5 bytes of a half-received one kept")
         var junk = Data([9, 0, 0, 0, 1, 0, 0, 0, 0])
         check("bad header", DiscordIPC.takeFrames(from: &junk) == nil, "an unknown opcode is rejected")
+        let bundled = readyWithPing()
+        check("READY plus ping", bundled.ok, bundled.detail)
 
         // What the frames say.
         let name = DataDragon.shared.champion(champion)?.name ?? "?"
@@ -139,10 +142,91 @@ enum DiscordDiagnostics {
         presence.settingChanged()
         check("setting on", kinds(Array(recorder.calls.dropFirst(4))) == ["game+clock"], "turning it back on mid-game shows the game at once")
 
+        // A game that was already running when Lanewise connected has no champion or clock at first; the first live data
+        // sends them, once. A game watched from its loading screen already has both, so nothing more goes out.
+        var info = DiscordPresence.GameInfo(champion: nil, queueId: nil, queueName: nil, clock: nil)
+        let joined = DiscordPresence(transport: recorder, isEnabled: { true }, isPreview: { false }, gameInfo: { info })
+        recorder.calls = []
+        joined.update(phase: .inProgress)
+        info = .init(champion: champion, queueId: 420, queueName: "Ranked Solo/Duo", clock: 754)
+        joined.liveDataArrived()
+        joined.liveDataArrived()
+        let late = kinds(recorder.calls)
+        let upgrade: String = {
+            if case .set(let json)? = recorder.calls.last { return json }
+            return ""
+        }()
+        let upgradeStart = upgrade.range(of: "\"start\":").flatMap { Int(upgrade[$0.upperBound...].prefix { $0.isNumber }) } ?? 0
+        check("live data arrives later", late == ["game", "game+clock"] && upgrade.contains(name) && abs(upgradeStart - Int(Date().timeIntervalSince1970 - 754)) <= 3,
+              "joined mid-game: \(late.joined(separator: ", ")) (a second live data signal sent nothing); the upgrade has \(name) and the clock at 12:34")
+        info = .init(champion: champion, queueId: 420, queueName: "Ranked Solo/Duo", clock: nil)
+        let watched = DiscordPresence(transport: recorder, isEnabled: { true }, isPreview: { false }, gameInfo: { info })
+        recorder.calls = []
+        watched.update(phase: .gameStart)
+        watched.update(phase: .inProgress)
+        info.clock = 3
+        watched.liveDataArrived()
+        check("live data, nothing missing", kinds(recorder.calls) == ["loading", "game+clock"],
+              "from the loading screen: \(kinds(recorder.calls).joined(separator: ", ")); the live data changed nothing, so nothing more was sent")
+
         recorder.calls = []
         preview = true
         for phase: GamePhase in [.champSelect, .gameStart, .inProgress, .endOfGame] { presence.update(phase: phase) }
         check("previews ignored", recorder.calls.isEmpty || kinds(recorder.calls) == ["clear"], "\(recorder.calls.count) calls for the 4 phase changes of a preview (at most the clear of what was up before)")
         check("preview detected", monitor.status == .demo, "the shared presence asks the monitor, which is in \(monitor.status) mode here")
+    }
+
+    /// A fake Discord in a folder of its own (never the real socket in the temp folder): READY and a PING arrive in one
+    /// read, and the ping must be answered as well as the activity sent.
+    @MainActor
+    private static func readyWithPing() -> (ok: Bool, detail: String) {
+        let folder = NSTemporaryDirectory() + "lanewise-discord-test"
+        let path = folder + "/discord-ipc-0"
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        var address = sockaddr_un()
+        let bytes = Array(path.utf8)
+        guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { return (false, "the socket path is too long") }
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { raw in
+            raw.copyBytes(from: bytes)
+            raw[bytes.count] = 0
+        }
+        let listener = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(listener) }
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard bound == 0, listen(listener, 1) == 0 else { return (false, "the fake Discord couldn't listen") }
+
+        let ipc = DiscordIPC(clientID: DiscordPresence.clientID, directories: [folder])
+        defer { ipc.disconnect() }
+        ipc.setActivity(Data(#"{"details":"x"}"#.utf8))
+        var waiting = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+        guard poll(&waiting, 1, 3000) > 0 else { return (false, "no connection") }
+        let client = accept(listener, nil, nil)
+        defer { close(client) }
+        // Reads until `done` likes the frames so far, or 3 s of silence.
+        func read(until done: ([DiscordIPC.Opcode]) -> Bool) -> [DiscordIPC.Opcode] {
+            var buffer = Data()
+            var opcodes: [DiscordIPC.Opcode] = []
+            var chunk = [UInt8](repeating: 0, count: 4096)
+            while !done(opcodes) {
+                var ready = pollfd(fd: client, events: Int16(POLLIN), revents: 0)
+                guard poll(&ready, 1, 3000) > 0 else { break }
+                let count = Darwin.read(client, &chunk, chunk.count)
+                guard count > 0 else { break }
+                buffer.append(contentsOf: chunk[..<count])
+                opcodes += (DiscordIPC.takeFrames(from: &buffer) ?? []).map(\.opcode)
+            }
+            return opcodes
+        }
+        _ = read { !$0.isEmpty }  // the handshake
+        var reply = DiscordIPC.frame(.frame, Data(#"{"cmd":"DISPATCH","evt":"READY","data":{"v":1}}"#.utf8))
+        reply.append(DiscordIPC.frame(.ping, Data(#"{"nonce":"p"}"#.utf8)))
+        _ = reply.withUnsafeBytes { Darwin.write(client, $0.baseAddress, $0.count) }
+        let seen = read { $0.count >= 2 }
+        let codes = seen.map { Int($0.rawValue) }.sorted()
+        return (codes == [1, 4], "READY and a ping in one write: the client sent opcodes \(codes) (the activity, 1, and the pong, 4)")
     }
 }
