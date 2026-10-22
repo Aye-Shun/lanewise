@@ -282,7 +282,7 @@ enum SnapshotRunner {
                 natural = true
             case "menubar":
                 // The menu's content on a plain background, at the size it asks for.
-                view = AnyView(VStack(alignment: .leading, spacing: 6) { MenuBarContent() }.padding(12).fixedSize())
+                view = AnyView(VStack(alignment: .leading, spacing: 6) { MenuBarContent() }.padding(12).background(Palette.canvas).fixedSize())
                 natural = true
             case "tilt":
                 view = AnyView(TiltReminderPreview().padding(20).frame(width: 480, alignment: .topLeading).fixedSize(horizontal: false, vertical: true).background(Palette.canvas))
