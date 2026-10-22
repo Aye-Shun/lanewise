@@ -50,7 +50,7 @@ enum FarmBenchmark {
     static func reading(cs: Int, gameTime: Double, position: MetaPosition?, mode: GameMode) -> Reading {
         let perMinute = gameTime > 60 ? Double(cs) / (gameTime / 60) : nil
         var share: Double?
-        if mode == .summonersRift, let position, [.top, .mid, .adc].contains(position) {
+        if mode.isRift, let position, [.top, .mid, .adc].contains(position) {
             let available = minionsReachedLane(by: gameTime)
             share = available > 0 ? min(Double(cs) / Double(available), 1) : nil
         }

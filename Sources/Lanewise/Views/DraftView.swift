@@ -349,7 +349,7 @@ private struct CommonBuildSection: View {
     let mode: GameMode
 
     var body: some View {
-        InsetSection(mode == .aram ? "Common ARAM build" : "Common build", footer: "Core items are listed in build order.") {
+        InsetSection(mode.isAram ? "Common ARAM build" : "Common build", footer: "Core items are listed in build order.") {
             switch load {
             case .loaded(let meta)?:
                 let rows: [(String, OPItemSet?)] = [("Start", meta.starter), ("Core", meta.core), ("Boots", meta.boots)]
@@ -442,11 +442,11 @@ struct DraftInspector: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        if mode == .summonersRift, champion != nil {
+                        if mode.isRift, champion != nil {
                             BanSuggestions(load: load)
                         }
                         EnemyTeamSection(mode: mode)
-                        if mode == .summonersRift, let position, position == .adc || position == .support {
+                        if mode.isRift, let position, position == .adc || position == .support {
                             DuoSynergySection(position: position, load: load)
                         }
                         if !monitor.allyChampions.isEmpty || !monitor.enemyChampions.isEmpty {
@@ -503,7 +503,7 @@ private struct EnemyTeamSection: View {
 
     var body: some View {
         let enemies = monitor.enemyChampSelect
-        InsetSection("Enemy team", trailing: mode == .summonersRift ? "Likely role and spells" : nil) {
+        InsetSection("Enemy team", trailing: mode.isRift ? "Likely role and spells" : nil) {
             if mode == .arena {
                 InsetRow { Text("Enemy picks are hidden in Arena.").font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel) }
             } else if enemies.isEmpty {
@@ -521,7 +521,7 @@ private struct EnemyTeamSection: View {
                                 }
                             }
                             Spacer()
-                            if mode == .summonersRift, let spells = store.champion(key, nil, mode)?.value?.spells?.ids {
+                            if mode.isRift, let spells = store.champion(key, nil, mode)?.value?.spells?.ids {
                                 HStack(spacing: 4) { ForEach(spells, id: \.self) { SpellIcon(spell: DataDragon.shared.spell($0), size: 20) } }
                             }
                         } else {
@@ -533,8 +533,8 @@ private struct EnemyTeamSection: View {
                 }
             }
         }
-        .task(id: enemies.compactMap(\.championId).map(String.init).joined(separator: ",")) {
-            guard mode == .summonersRift else { return }
+        .task(id: enemies.compactMap(\.championId).map(String.init).joined(separator: ",") + (BuildTier.filter(in: mode) ?? "")) {
+            guard mode.isRift else { return }
             for key in enemies.compactMap(\.championId) {
                 await store.ensureChampion(key, nil, mode)
             }

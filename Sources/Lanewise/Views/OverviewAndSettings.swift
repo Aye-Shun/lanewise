@@ -33,20 +33,36 @@ struct OverviewView: View {
                 LabeledContent("Hide a tile until the next game") { Keycap(key: "×") }
                 LabeledContent("Overlay on or off") { KeycapRow(keys: ["⌃", "⇧", "O"]) }
                 LabeledContent("Arrange panels") { KeycapRow(keys: ["⌃", "⇧", "M"]) }
+                if settings.objectiveHotkeys {
+                    LabeledContent("Mark a Dragon kill (in game)") { KeycapRow(keys: ["⌃", "⇧", "D"]) }
+                    LabeledContent("Mark a Baron kill (in game)") { KeycapRow(keys: ["⌃", "⇧", "N"]) }
+                }
+                if settings.bookmarkHotkey {
+                    LabeledContent("Mark a moment on the timeline (in game)") { KeycapRow(keys: ["⌃", "⇧", "B"]) }
+                }
             }
 
             Section("Preview without a game") {
-                HStack {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("Explore every screen with sample players and real build data.")
                         .foregroundStyle(Palette.secondaryLabel)
-                    Spacer()
-                    Button("Draft Preview") {
-                        monitor.enterDemo(.champSelect)
-                        Navigation.shared.selection = .draft
-                    }
-                    Button("In-Game Preview") {
-                        monitor.enterDemo(.inGame)
-                        Navigation.shared.selection = .players
+                    HStack {
+                        Button("Draft Preview") {
+                            monitor.enterDemo(.champSelect)
+                            Navigation.shared.selection = .draft
+                        }
+                        Button("Loading Screen Preview") {
+                            monitor.enterDemo(.loadingScreen)
+                            Navigation.shared.selection = .players
+                        }
+                        Button("In-Game Preview") {
+                            monitor.enterDemo(.inGame)
+                            Navigation.shared.selection = .players
+                        }
+                        Button("ARAM Mayhem Preview") {
+                            monitor.enterDemo(.inGame, mode: .aramMayhem)
+                            Navigation.shared.selection = .plan
+                        }
                     }
                 }
                 .controlSize(.small)
@@ -143,6 +159,24 @@ struct GeneralSettings: View {
             }
 
             Section {
+                Picker("Builds from", selection: $settings.buildTier) {
+                    Text(myRankLabel).tag(BuildTierPreference.mine)
+                    Text("Emerald and above").tag(BuildTierPreference.emeraldPlus)
+                    Text("All ranks").tag(BuildTierPreference.all)
+                }
+            } header: {
+                Text("Build data")
+            } footer: {
+                Text("Widens to Emerald and above, then all ranks, when your rank has too few games. Flex games use Flex data; ARAM and other modes use all ranks.")
+                    .foregroundStyle(Palette.secondaryLabel)
+            }
+
+            Section("Champ select") {
+                Toggle("Show the pick board", isOn: $settings.showPickBoard)
+                Toggle("Show the lane matchup", isOn: $settings.showMatchupCard)
+            }
+
+            Section {
                 Toggle("Import runes", isOn: $settings.autoImportRunes)
                 Toggle("Import the item build into the shop", isOn: $settings.importItemSets)
                 Toggle("Set summoner spells", isOn: $settings.importSpells)
@@ -184,10 +218,27 @@ struct GeneralSettings: View {
                         if on { Notifier.requestAuthorization() }
                     }
                 ))
+                Toggle("Grade each game", isOn: $settings.showGameGrade)
+                Toggle("Record a timeline of each game (last 50 kept on this Mac)", isOn: $settings.recordTimeline)
             } header: {
                 Text("After a game")
             } footer: {
-                Text("Your LP change, and how your KDA, CS and damage compared to your recent average. The same summary appears at the top of Match History.")
+                Text("Your LP change, and how your KDA, CS and damage compared to your recent average. The same summary appears at the top of Match History. Press ⌃⇧B during a game to mark a moment on its timeline.")
+                    .foregroundStyle(Palette.secondaryLabel)
+            }
+
+            Section {
+                Picker("Region when League isn't running", selection: Binding(
+                    get: { settings.lookupRegion },
+                    set: { settings.lookupRegion = $0 }
+                )) {
+                    Text("Automatic (last used: \(settings.lastKnownRegion ?? "NA"))").tag(String?.none)
+                    ForEach(OPGGRegion.allCases) { Text($0.rawValue).tag(Optional($0.rawValue)) }
+                }
+            } header: {
+                Text("Player Lookup")
+            } footer: {
+                Text("With League running, players are looked up through the client. Without it, OP.GG is asked, and needs the region.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
@@ -207,6 +258,12 @@ struct GeneralSettings: View {
         if !LoginItem.isAvailable { return "Available when Lanewise runs as an app (scripts/build-app.sh)." }
         if LoginItem.needsApproval { return "Allow Lanewise in System Settings → General → Login Items." }
         return "Lanewise starts quietly in the menu bar, so the overlay is ready when you play. Closing its window keeps it running."
+    }
+
+    /// "My rank (Gold)" once the client has reported the rank (or it was known last time).
+    private var myRankLabel: String {
+        let tier = BuildTier.filter(for: .mine, rank: AccountStore.shared.buildRank, lastKnownTier: settings.lastKnownTier)
+        return tier == "all" ? "My rank" : "My rank (\(BuildTier.label(tier)))"
     }
 }
 
@@ -242,8 +299,40 @@ struct OverlaySettings: View {
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
+            Section {
+                Toggle("Sound before an objective respawns", isOn: $settings.objectiveSound)
+                if settings.objectiveSound {
+                    Picker("Play it", selection: $settings.objectiveSoundLead) {
+                        ForEach([15, 30, 60], id: \.self) { Text("\($0) seconds before").tag($0) }
+                    }
+                }
+                Toggle(isOn: $settings.objectiveHotkeys) {
+                    HStack {
+                        Text("Mark a Dragon or Baron kill")
+                        Spacer()
+                        KeycapRow(keys: ["⌃", "⇧", "D"])
+                        KeycapRow(keys: ["⌃", "⇧", "N"])
+                    }
+                }
+                Toggle(isOn: $settings.bookmarkHotkey) {
+                    HStack {
+                        Text("Mark a moment on the timeline")
+                        Spacer()
+                        KeycapRow(keys: ["⌃", "⇧", "B"])
+                    }
+                }
+            } header: {
+                Text("Objectives")
+            } footer: {
+                Text("These shortcuts only work during a game. Marks add to the Objectives tile and the game's timeline.")
+                    .foregroundStyle(Palette.secondaryLabel)
+            }
+
             Section("Loading screen") {
                 moduleToggle(.scout)
+                Toggle("Enemy runes on Lanes", isOn: $settings.showEnemyRunes)
+                Toggle("Lane matchup on Lanes", isOn: $settings.showMatchupCard)
+                Toggle("ARAM Mayhem augments", isOn: $settings.showAugmentsOnLoading)
             }
 
             Section {
@@ -348,9 +437,10 @@ struct OverlaySettings: View {
 struct PrivacySettings: View {
     private let rows: [(String, String, String)] = [
         ("desktopcomputer", "Player data", "Read from your League client on this Mac. Your client credentials never leave it."),
-        ("globe", "Builds and opponents", "From OP.GG's public API. Only champion names, roles and the game mode are sent."),
+        ("globe", "Builds and opponents", "From OP.GG's public API. Champion names, roles, game mode and your rank tier. Riot ID and region only when you look a player up without League running."),
         ("photo.on.rectangle", "Icons and game data", "From Riot's Data Dragon, plus a few rune icons from CommunityDragon."),
         ("square.and.pencil", "Changes to your client", "Only Lanewise's own rune page, when you lock in (if rune import is on) or click Apply. No accounts, no tracking."),
+        ("internaldrive", "Game timelines", "Game timelines are stored on this Mac, never sent anywhere. The last 50 games are kept; turn this off in General settings."),
     ]
 
     var body: some View {
@@ -374,6 +464,18 @@ struct PrivacySettings: View {
 
 struct ReleaseNotesView: View {
     private let releases: [(String, [String])] = [
+        ("1.2", [
+            "Lane matchup: how your champion fares against your lane opponent, with runes, items, spells and a tip, before the game starts",
+            "Builds from your rank: runes, items and spells use games at your rank, widening to Emerald and above and then all ranks when there are too few. Flex games use Flex data",
+            "Pick board: in champ select, the strongest champions for your role that are still available and that you own, sorted by Meta, Matchup, Team fit or your own results",
+            "Enemy runes on the Lanes tile, with a note when someone isn't on their usual keystone",
+            "Objectives: when Dragon, Baron and inhibitors respawn, with an optional sound. Press ⌃⇧D or ⌃⇧N to mark a kill you saw",
+            "ARAM Mayhem augments that perform well on your champion, at the loading screen and optionally in game",
+            "Game grade: a letter for fighting, farming and vision after every game, compared with your recent games",
+            "Champion Pool: your champions by role, which are strong this patch and which drag you down",
+            "Game timeline: kills, objectives and the gold lead of each game, kept for your last 50 games. Press ⌃⇧B in game to mark a moment",
+            "Player Lookup works without League running: pick a region and search any Riot ID",
+        ]),
         ("1.1", [
             "Recall is now called Lanewise. Your settings carry over; you can delete Recall and remove it from Login Items in System Settings",
             "A new app icon",

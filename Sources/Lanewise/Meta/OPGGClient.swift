@@ -10,28 +10,44 @@ actor OPGGClient {
     enum OPGGError: LocalizedError {
         case server(String)
         case badResponse
+        /// A lookup target OP.GG doesn't know (JSON-RPC -32600, "Summoner not found").
+        case notFound(String)
+        /// Any other -32600: the arguments were rejected (e.g. OP.GG currently refuses every URF position).
+        case invalidArguments(String)
 
         var errorDescription: String? {
             switch self {
             case .server(let message): "OP.GG: \(message)"
             case .badResponse: "OP.GG returned an unexpected response"
+            // The messages OP.GG sends for these two are raw ("Summoner not found", or a validation blob like
+            // {"position":["The selected position is invalid."]}), so people see a sentence instead.
+            case .notFound: "OP.GG couldn't find that"
+            case .invalidArguments: "OP.GG has no data for this right now"
             }
         }
     }
 
     private let endpoint = URL(string: "https://mcp-api.op.gg/mcp")!
     private let ttl: TimeInterval = 6 * 3600
-    private var memory: [String: (date: Date, data: Data)] = [:]
+    /// Responses by cache key, each with the longest age it may be served at. Expired entries are dropped
+    /// whenever another one is added, so the dictionary can't grow without bound.
+    private var memory: [String: (date: Date, maxAge: TimeInterval, data: Data)] = [:]
     private var inFlight: [String: Task<Data, Error>] = [:]
     private var requestID = 0
 
     /// Calls a tool and returns its payload as JSON data. OP.GG answers some tools in a compact
     /// "class notation" instead of JSON; that's converted so callers can always use Codable.
-    func call(tool: String, arguments: [String: String], fields: [String] = []) async throws -> Data {
+    func call(tool: String, arguments: [String: OPArg], fields: [String] = [], cache: OPGGCachePolicy = .standard) async throws -> Data {
         let key = Self.cacheKey(tool: tool, arguments: arguments, fields: fields)
-        if let hit = memory[key], Date().timeIntervalSince(hit.date) < ttl { return hit.data }
-        if let disk = DiskCache.read(key: key, maxAge: ttl) {
-            memory[key] = (Date(), disk)
+        let maxAge: TimeInterval
+        let usesDisk: Bool
+        switch cache {
+        case .standard: (maxAge, usesDisk) = (ttl, true)
+        case .memory(let seconds): (maxAge, usesDisk) = (seconds, false)
+        }
+        if let hit = memory[key], Date().timeIntervalSince(hit.date) < maxAge { return hit.data }
+        if usesDisk, let disk = DiskCache.read(key: key, maxAge: maxAge) {
+            remember(key, disk, maxAge: maxAge)
             return disk
         }
         if let running = inFlight[key] { return try await running.value }
@@ -43,13 +59,19 @@ actor OPGGClient {
         defer { inFlight[key] = nil }
 
         let data = try await task.value
-        memory[key] = (Date(), data)
-        DiskCache.write(key: key, data: data)
+        remember(key, data, maxAge: maxAge)
+        if usesDisk { DiskCache.write(key: key, data: data) }
         return data
     }
 
-    private static func perform(endpoint: URL, id: Int, tool: String, arguments: [String: String], fields: [String]) async throws -> Data {
-        var args: [String: Any] = arguments
+    private func remember(_ key: String, _ data: Data, maxAge: TimeInterval) {
+        let now = Date()
+        memory = memory.filter { now.timeIntervalSince($0.value.date) < $0.value.maxAge }
+        memory[key] = (now, maxAge, data)
+    }
+
+    private static func perform(endpoint: URL, id: Int, tool: String, arguments: [String: OPArg], fields: [String]) async throws -> Data {
+        var args: [String: Any] = arguments.mapValues(\.json)
         if !fields.isEmpty { args["desired_output_fields"] = fields }
         let body: [String: Any] = [
             "jsonrpc": "2.0", "id": id, "method": "tools/call",
@@ -70,10 +92,19 @@ actor OPGGClient {
         }
 
         let envelope = try JSONDecoder().decode(Envelope.self, from: data)
-        if let error = envelope.error { throw OPGGError.server(error.message) }
+        if let error = envelope.error {
+            // -32600 is how OP.GG reports rejected arguments and unknown players.
+            guard error.code == -32600 else { throw OPGGError.server(error.message) }
+            throw error.message.localizedCaseInsensitiveContains("not found")
+                ? OPGGError.notFound(error.message) : OPGGError.invalidArguments(error.message)
+        }
         guard let text = envelope.result?.content?.first?.text else { throw OPGGError.badResponse }
         if envelope.result?.isError == true { throw OPGGError.server(String(text.prefix(200))) }
+        return try payload(text: text)
+    }
 
+    /// A tool's text payload as JSON data: plain JSON is passed through, class notation is converted.
+    static func payload(text: String) throws -> Data {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") {
             return Data(trimmed.utf8)
@@ -82,8 +113,8 @@ actor OPGGClient {
         return try JSONSerialization.data(withJSONObject: object)
     }
 
-    private static func cacheKey(tool: String, arguments: [String: String], fields: [String]) -> String {
-        let raw = tool + "|" + arguments.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
+    private static func cacheKey(tool: String, arguments: [String: OPArg], fields: [String]) -> String {
+        let raw = tool + "|" + arguments.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.cacheText)" }.joined(separator: "&")
             + "|" + fields.joined(separator: ",")
         return SHA256.hash(data: Data(raw.utf8)).map { String(format: "%02x", $0) }.joined()
     }
@@ -99,9 +130,42 @@ actor OPGGClient {
             var text: String?
         }
         struct RPCError: Decodable {
+            var code: Int?
             var message: String
         }
     }
+}
+
+/// A tool argument: OP.GG's schemas take strings, integers and booleans.
+enum OPArg: Sendable, Hashable, ExpressibleByStringLiteral, ExpressibleByIntegerLiteral {
+    case string(String), int(Int), bool(Bool)
+
+    init(stringLiteral value: String) { self = .string(value) }
+    init(integerLiteral value: Int) { self = .int(value) }
+
+    var json: Any {
+        switch self {
+        case .string(let value): value
+        case .int(let value): value
+        case .bool(let value): value
+        }
+    }
+
+    /// How the argument reads in a cache key (a string stays as it is, so earlier keys are unchanged).
+    var cacheText: String {
+        switch self {
+        case .string(let value): value
+        case .int(let value): String(value)
+        case .bool(let value): value ? "true" : "false"
+        }
+    }
+}
+
+enum OPGGCachePolicy: Sendable {
+    /// 6 hours in memory and on disk.
+    case standard
+    /// In memory only, for this many seconds. Player lookups use it so nothing about them reaches the disk.
+    case memory(TimeInterval)
 }
 
 enum DiskCache {
@@ -123,6 +187,20 @@ enum DiskCache {
     static func write(key: String, data: Data) {
         guard let url = directory?.appendingPathComponent(key + ".json") else { return }
         try? data.write(to: url, options: .atomic)
+    }
+
+    /// Deletes entries not written for `age` seconds; reads ignore them after 6 hours anyway.
+    static func prune(olderThan age: TimeInterval) {
+        guard let directory,
+              let files = try? FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: [.contentModificationDateKey]
+              ) else { return }
+        for file in files where file.pathExtension == "json" {
+            if let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+               Date().timeIntervalSince(modified) > age {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
     }
 }
 

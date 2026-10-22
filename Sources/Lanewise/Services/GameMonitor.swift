@@ -60,6 +60,8 @@ struct PlayerSlot: Identifiable, Hashable {
     var isLocalPlayer = false
     /// Riot hides teammates' identities in ranked champ select; we don't try to reveal them.
     var isHidden = false
+    /// The pick is locked in (champ select only; a hover isn't).
+    var isPickLocked = false
 }
 
 struct LobbyTeams: Equatable {
@@ -92,6 +94,10 @@ final class GameMonitor {
     private(set) var liveReceivedAt = Date.distantPast
     private(set) var profiles: [String: ProfileLoad] = [:]
     private(set) var loadoutImport: LoadoutImportStatus = .idle
+    /// Champions banned so far in this champ select.
+    private(set) var bannedChampions: Set<Int> = []
+    /// You have locked in (always true in modes with no lock-in, like ARAM).
+    private(set) var localLockedIn = false
 
     enum LoadoutImportStatus: Equatable {
         case idle
@@ -254,32 +260,56 @@ final class GameMonitor {
     }
 
     enum DemoStage {
-        case champSelect, inGame
+        case champSelect, loadingScreen, inGame
     }
 
-    func enterDemo(_ stage: DemoStage = .inGame) {
+    enum DemoMode {
+        /// Ranked Solo/Duo (Normal Draft in champ select, which doesn't hide teammates).
+        case ranked
+        case aramMayhem
+    }
+
+    func enterDemo(_ stage: DemoStage = .inGame, mode: DemoMode = .ranked) {
         stop()
         client = nil
-        let demo = DemoData.scenario()
+        let demo = mode == .aramMayhem ? DemoData.aramMayhemLobby() : DemoData.scenario()
         status = .demo
         me = demo.me
         gameId = 1
         // Ranked hides teammates in champ select, so the draft preview is a normal draft.
-        queueId = stage == .champSelect ? 400 : 420
-        queueName = stage == .champSelect ? "Normal Draft" : "Ranked Solo/Duo"
-        mapId = 11
+        switch mode {
+        case .ranked:
+            queueId = stage == .champSelect ? 400 : 420
+            queueName = stage == .champSelect ? "Normal Draft" : "Ranked Solo/Duo"
+            mapId = 11
+        case .aramMayhem:
+            queueId = 2400
+            queueName = "ARAM: Mayhem"
+            mapId = 12
+        }
         profiles = demo.profiles.mapValues { .loaded($0) }
         CooldownTracker.shared.resetIfNewGame(gameId)
         PostGameTracker.shared.summary = DemoData.postGameSummary()
+        AccountStore.shared.loadDemo()
         switch stage {
         case .champSelect:
             lobby = nil
             live = nil
             setPhase(.champSelect)  // clears the champ select lists, so fill them afterwards
-            champSelect = demo.lobby.blue
+            // Every pick but yours is locked in, so the pick board has locked champions to leave out.
+            champSelect = demo.lobby.blue.map { var slot = $0; slot.isPickLocked = !slot.isLocalPlayer; return slot }
             enemyChampSelect = demo.lobby.red.map {
-                PlayerSlot(id: "enemy-\($0.id)", championId: $0.championId, isHidden: true)
+                PlayerSlot(id: "enemy-\($0.id)", championId: $0.championId, isHidden: true, isPickLocked: true)
             }
+            bannedChampions = Set(DemoData.bans)
+            LiveEventLog.shared.reset(gameId: nil)
+        case .loadingScreen:
+            champSelect = []
+            enemyChampSelect = []
+            lobby = demo.lobby
+            live = nil
+            setPhase(.gameStart)
+            LiveEventLog.shared.reset(gameId: nil)
         case .inGame:
             champSelect = []
             enemyChampSelect = []
@@ -287,6 +317,9 @@ final class GameMonitor {
             live = demo.live
             liveReceivedAt = Date()
             setPhase(.inProgress)
+            LiveEventLog.shared.reset(gameId: 1)
+            LiveEventLog.shared.ingest(demo.live, gameId: 1, me: activeLivePlayer, opponent: laneOpponentLive,
+                                       allyIsBlue: activeLivePlayer?.isBlueSide ?? myTeamIsBlue)
         }
     }
 
@@ -302,7 +335,10 @@ final class GameMonitor {
         queueId = nil
         queueName = nil
         mapId = nil
+        bannedChampions = []
         setPhase(.idle)
+        AccountStore.shared.clear()
+        LiveEventLog.shared.reset(gameId: nil)
         start()
     }
 
@@ -376,6 +412,7 @@ final class GameMonitor {
         client = candidate
         me = summoner
         status = .connected
+        Task { await AccountStore.shared.refresh([.rank, .mastery, .owned, .region], client: candidate, me: summoner) }
         return true
     }
 
@@ -399,6 +436,8 @@ final class GameMonitor {
         if oldPhase.isInGame && [.preEndOfGame, .endOfGame, .waitingForStats].contains(newPhase), status == .connected {
             PostGameTracker.shared.gameEnded(gameId: gameId, queueId: queueId)
         }
+        // Any way out of a game (the end, or a dropped connection) saves its timeline.
+        if oldPhase.isInGame && !newPhase.isInGame { LiveEventLog.shared.finishGame() }
         if newPhase == .readyCheck {
             readyCheckPendingSince = nil
             readyCheckAccepted = false
@@ -412,9 +451,15 @@ final class GameMonitor {
             enemyChampSelect = []
             importedChampion = nil
             loadoutImport = .idle
+            bannedChampions = []
+            localLockedIn = false
             if status != .demo {
                 queueId = nil
                 mapId = nil
+                if let client, let me {
+                    // The account may have changed since connecting (new champions, a promotion).
+                    Task { await AccountStore.shared.refresh([.owned, .rank], client: client, me: me, ifOlderThan: 600) }
+                }
             }
         }
         if !newPhase.isInGame { live = nil }
@@ -435,6 +480,13 @@ final class GameMonitor {
         if queueId == nil { await refreshQueueInfo(client) }
         guard let session = await client.fetch("/lol-champ-select/v1/session", as: LCUChampSelectSession.self) else { return }
 
+        let actions = (session.actions ?? []).joined().compactMap(\.value)
+        let lockedCells = Set(actions.filter { $0.type == "pick" && $0.completed == true }.compactMap(\.actorCellId))
+        let bans = Set(actions.filter { $0.type == "ban" && $0.completed == true }.compactMap { $0.championId.nonZero })
+            .union((session.bans?.myTeamBans ?? []) + (session.bans?.theirTeamBans ?? []))
+            .subtracting([0])
+        if bans != bannedChampions { bannedChampions = bans }
+
         let slots = (session.myTeam ?? []).enumerated().map { index, player in
             let isLocal = player.cellId == session.localPlayerCellId
             let hidden = player.nameVisibilityType == "HIDDEN" && !isLocal
@@ -446,7 +498,8 @@ final class GameMonitor {
                 position: player.assignedPosition.nonEmpty,
                 displayName: hidden ? "Teammate \(index + 1)" : Self.riotID(player.gameName, player.tagLine),
                 isLocalPlayer: isLocal,
-                isHidden: hidden
+                isHidden: hidden,
+                isPickLocked: player.cellId.map(lockedCells.contains) ?? false
             )
         }
         if slots != champSelect { champSelect = slots }
@@ -457,7 +510,8 @@ final class GameMonitor {
                 id: "enemy-\(player.cellId ?? index)",
                 championId: player.championId.nonZero,
                 position: player.assignedPosition.nonEmpty,
-                isHidden: true
+                isHidden: true,
+                isPickLocked: player.cellId.map(lockedCells.contains) ?? false
             )
         }
         if enemies != enemyChampSelect { enemyChampSelect = enemies }
@@ -467,9 +521,11 @@ final class GameMonitor {
         // After lock-in, follow your current champion rather than the one you locked: a pick-order
         // trade changes it.
         let current = slots.first(where: \.isLocalPlayer)?.championId
-        let lockedIn = gameMode == .aram || (session.actions ?? []).joined().compactMap(\.value).contains {
+        // (Pick URF has a lock-in like any draft; the other URF queues assign champions at random.)
+        let lockedIn = (gameMode.isAllRandom && queueId != 1900) || actions.contains {
             $0.actorCellId == session.localPlayerCellId && $0.type == "pick" && $0.completed == true
         }
+        if lockedIn != localLockedIn { localLockedIn = lockedIn }
         let locked = lockedIn ? current : nil
         if let locked, locked != importedChampion, AppSettings.shared.importsLoadout {
             importedChampion = locked
@@ -482,12 +538,14 @@ final class GameMonitor {
     func importLoadout(for champion: Int) async {
         let settings = AppSettings.shared
         let mode = gameMode
-        guard mode.metaMode != nil, let client, let info = DataDragon.shared.champion(champion) else { return }
+        // OP.GG is refusing some modes (URF, Nexus Blitz) outright; there's nothing to import or to report per champion.
+        guard mode.metaMode != nil, MetaStore.shared.isModeAvailable(mode), let client,
+              let info = DataDragon.shared.champion(champion) else { return }
         loadoutImport = .importing(champion: info.name)
         let position = myPosition
         await MetaStore.shared.ensureChampion(champion, position, mode)
         guard let meta = MetaStore.shared.champion(champion, position, mode)?.value else {
-            loadoutImport = .failed("No build data for \(info.name)")
+            loadoutImport = MetaStore.shared.isModeAvailable(mode) ? .failed("No build data for \(info.name)") : .idle
             return
         }
 
@@ -605,6 +663,8 @@ final class GameMonitor {
         if let snapshot {
             live = snapshot
             liveReceivedAt = Date()
+            LiveEventLog.shared.ingest(snapshot, gameId: gameId, me: activeLivePlayer, opponent: laneOpponentLive,
+                                       allyIsBlue: activeLivePlayer?.isBlueSide ?? myTeamIsBlue)
             await fillMissingPlayers(from: snapshot, client: client)
         } else if Date().timeIntervalSince(liveReceivedAt) > 6 {
             live = nil

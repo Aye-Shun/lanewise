@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case overview, history, lookup, draft, players, plan, scoreboard
+    case overview, history, lookup, draft, players, plan, scoreboard, pool
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .players: "Players"
         case .plan: "Game Plan"
         case .scoreboard: "Scoreboard"
+        case .pool: "Champion Pool"
         }
     }
 
@@ -27,6 +28,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .players: "person.2"
         case .plan: "list.bullet.clipboard"
         case .scoreboard: "tablecells"
+        case .pool: "chart.pie"
         }
     }
 
@@ -39,11 +41,12 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .players: "5"
         case .plan: "6"
         case .scoreboard: "7"
+        case .pool: "8"
         }
     }
 }
 
-/// Shared so the Go menu (⌘1–⌘5) can drive the sidebar.
+/// Shared so the Go menu (⌘1–⌘8) can drive the sidebar.
 @Observable @MainActor
 final class Navigation {
     static let shared = Navigation()
@@ -68,6 +71,7 @@ struct RootView: View {
                 sidebarRow(.overview)
                 sidebarRow(.history)
                 sidebarRow(.lookup)
+                sidebarRow(.pool)
                 Section("Match") {
                     sidebarRow(.draft)
                     sidebarRow(.players)
@@ -113,7 +117,7 @@ struct RootView: View {
 
     private func isNow(_ item: SidebarItem) -> Bool {
         switch item {
-        case .overview, .history, .lookup: false
+        case .overview, .history, .lookup, .pool: false
         case .draft: monitor.phase == .champSelect
         case .players: monitor.phase.isInGame && monitor.live == nil
         case .plan: monitor.phase.isInGame && monitor.live != nil
@@ -133,6 +137,8 @@ struct RootView: View {
             return monitor.status == .demo ? "Sample player" : monitor.me?.riotID ?? ""
         case .lookup:
             return lookup.foundProfile?.riotID ?? ""
+        case .pool:
+            return monitor.status == .demo ? "Sample player" : monitor.me?.riotID ?? ""
         case .draft:
             guard monitor.screen == .champSelect else { return "" }
             return [champion, monitor.myPosition?.label, monitor.queueName].compactMap { $0 }.joined(separator: " · ")
@@ -162,6 +168,8 @@ struct RootView: View {
             }
         case .lookup:
             PlayerLookupView()
+        case .pool:
+            ChampionPoolView()
         case .draft:
             if monitor.screen == .champSelect {
                 DraftView()
@@ -270,7 +278,9 @@ struct RootView: View {
 
             Menu {
                 Button("Draft Preview") { monitor.enterDemo(.champSelect) }
+                Button("Loading Screen Preview") { monitor.enterDemo(.loadingScreen) }
                 Button("In-Game Preview") { monitor.enterDemo(.inGame) }
+                Button("ARAM Mayhem Preview") { monitor.enterDemo(.inGame, mode: .aramMayhem) }
                 if monitor.status == .demo {
                     Divider()
                     Button("End Preview") { monitor.exitDemo() }

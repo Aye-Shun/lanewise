@@ -8,15 +8,17 @@ struct GamePlanView: View {
         let mode = monitor.gameMode
         let hasLive = monitor.live != nil
         DetailPage(maxWidth: nil) {
+            MatchupCardSection(context: .gamePlan)
             HStack(alignment: .top, spacing: 20) {
                 VStack(spacing: 20) {
                     if hasLive && mode.showsCooldowns { section(.cooldowns) }
                     if hasLive && mode.showsGold { section(.gold) }
+                    GamePlanHUDSections()
                 }
                 .frame(maxWidth: .infinity, alignment: .top)
                 VStack(spacing: 20) {
                     if mode.showsBuilds { section(.build) }
-                    if hasLive && mode == .summonersRift { section(.farm) }
+                    if hasLive && mode.isRift { section(.farm) }
                 }
                 .frame(maxWidth: .infinity, alignment: .top)
             }

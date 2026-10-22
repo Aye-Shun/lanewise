@@ -36,7 +36,7 @@ struct ProfileLoader {
     }
 
     /// The mastery endpoint has moved between client versions; try the current one, then the older one.
-    private func loadMastery(puuid: String, summonerId: Int?) async -> [Int: MasteryInfo]? {
+    func loadMastery(puuid: String, summonerId: Int?) async -> [Int: MasteryInfo]? {
         var entries = await client.fetch("/lol-champion-mastery/v1/\(puuid)/champion-mastery", as: [LCUMastery].self)
         if entries == nil, let summonerId {
             entries = await client.fetch("/lol-collections/v1/inventories/\(summonerId)/champion-mastery", as: [LCUMastery].self)

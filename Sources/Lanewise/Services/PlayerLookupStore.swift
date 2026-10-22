@@ -16,6 +16,8 @@ final class PlayerLookupStore {
     }
 
     var query = ""
+    /// Snapshots only: look the player up through OP.GG even though the client (or the preview) could answer.
+    @ObservationIgnored var forceOPGG = false
     private(set) var state: State = .idle
     private(set) var history: MatchHistoryStore?
     private(set) var recent: [String] = UserDefaults.standard.stringArray(forKey: "recentLookups") ?? []

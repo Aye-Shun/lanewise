@@ -5,18 +5,18 @@ import Observation
 /// What the overlay can show. Lanes is its own window (loading-screen scouting); the rest are
 /// modules stacked together in one HUD window.
 enum OverlayPanelKind: String, CaseIterable, Identifiable {
-    case scout, cooldowns, gold, build, farm
+    case scout, cooldowns, gold, build, farm, objectives, augments
 
     var id: String { rawValue }
 
     /// HUD modules, top to bottom. The always-visible ones (Spell Timers, CS/min) come first so
     /// they never move when the Tab-only modules appear below them.
-    static let hudModules: [OverlayPanelKind] = [.cooldowns, .farm, .gold, .build]
+    static let hudModules: [OverlayPanelKind] = [.cooldowns, .farm, .objectives, .augments, .gold, .build]
 
     var window: OverlayWindowKind {
         switch self {
         case .scout: .lanes
-        case .cooldowns, .farm: .hud
+        case .cooldowns, .farm, .objectives, .augments: .hud
         case .gold, .build: .hudTab
         }
     }
@@ -28,6 +28,8 @@ enum OverlayPanelKind: String, CaseIterable, Identifiable {
         case .gold: "Gold Diff"
         case .build: "Next Item"
         case .farm: "CS/min"
+        case .objectives: "Objectives"
+        case .augments: "ARAM Augments"
         }
     }
 
@@ -38,6 +40,8 @@ enum OverlayPanelKind: String, CaseIterable, Identifiable {
         case .gold: "plusminus"
         case .build: "bag.fill"
         case .farm: "chart.bar.fill"
+        case .objectives: "flag.checkered"
+        case .augments: "sparkles"
         }
     }
 
@@ -48,6 +52,8 @@ enum OverlayPanelKind: String, CaseIterable, Identifiable {
         case .gold: "Item gold against your lane opponent, plus team totals."
         case .build: "The next item in a common build, adjusted to what you own."
         case .farm: "A small row with your CS per minute, total CS and share of lane minions."
+        case .objectives: "When Dragon, Baron and inhibitors come back, counted from the kills Riot announces. Click a row to mark a kill you saw."
+        case .augments: "ARAM Mayhem only: augments that perform well on your champion, from OP.GG, as a reference list."
         }
     }
 }
@@ -102,6 +108,41 @@ final class AppSettings {
     var autoAccept: Bool { didSet { defaults.set(autoAccept, forKey: "autoAccept") } }
     var notifyMatchFound: Bool { didSet { defaults.set(notifyMatchFound, forKey: "notifyMatchFound") } }
     var notifyPostGame: Bool { didSet { defaults.set(notifyPostGame, forKey: "notifyPostGame") } }
+    /// Which rank's games builds, runes and matchups come from.
+    var buildTier: BuildTierPreference { didSet { defaults.set(buildTier.rawValue, forKey: "buildTier") } }
+    /// The user's tier as of the last time the client reported it ("GOLD", "UNRANKED"), so builds
+    /// don't switch data sets every launch while the rank is still loading.
+    var lastKnownTier: String? { didSet { Self.store(lastKnownTier, "lastKnownTier", defaults) } }
+    var showMatchupCard: Bool { didSet { defaults.set(showMatchupCard, forKey: "showMatchupCard") } }
+    var showPickBoard: Bool { didSet { defaults.set(showPickBoard, forKey: "showPickBoard") } }
+    var pickBoardSort: PickBoardSort { didSet { defaults.set(pickBoardSort.rawValue, forKey: "pickBoardSort") } }
+    var showEnemyRunes: Bool { didSet { defaults.set(showEnemyRunes, forKey: "showEnemyRunes") } }
+    var objectiveSound: Bool { didSet { defaults.set(objectiveSound, forKey: "objectiveSound") } }
+    /// Seconds before an objective respawns that the sound plays.
+    var objectiveSoundLead: Int { didSet { defaults.set(objectiveSoundLead, forKey: "objectiveSoundLead") } }
+    /// ⌃⇧D and ⌃⇧N mark a Dragon or Baron kill (registered only during a game).
+    var objectiveHotkeys: Bool {
+        didSet {
+            defaults.set(objectiveHotkeys, forKey: "objectiveHotkeys")
+            HotKeys.shared.refreshInGameHotkeys()
+        }
+    }
+    var showAugmentsOnLoading: Bool { didSet { defaults.set(showAugmentsOnLoading, forKey: "showAugmentsOnLoading") } }
+    var showGameGrade: Bool { didSet { defaults.set(showGameGrade, forKey: "showGameGrade") } }
+    /// Keep the kills and objectives of each game on this Mac (the newest 50 games).
+    var recordTimeline: Bool { didSet { defaults.set(recordTimeline, forKey: "recordTimeline") } }
+    /// ⌃⇧B marks a moment on the game's timeline (registered only during a game).
+    var bookmarkHotkey: Bool {
+        didSet {
+            defaults.set(bookmarkHotkey, forKey: "bookmarkHotkey")
+            HotKeys.shared.refreshInGameHotkeys()
+        }
+    }
+    /// OP.GG region for Player Lookup when League isn't running; nil follows the account's region.
+    var lookupRegion: String? { didSet { Self.store(lookupRegion, "lookupRegion", defaults) } }
+    var lastKnownRegion: String? { didSet { Self.store(lastKnownRegion, "lastKnownRegion", defaults) } }
+
+    var effectiveLookupRegion: String { lookupRegion ?? lastKnownRegion ?? "NA" }
 
     var importsLoadout: Bool { autoImportRunes || importItemSets || importSpells }
 
@@ -111,15 +152,17 @@ final class AppSettings {
         let d = UserDefaults.standard
         // Version 2 merged the in-game panels into one HUD; start everyone on the new defaults.
         // Version 3 turns on the CS/min row, keeping the other switches as they were.
+        // Version 4 turns on the Objectives row (the ARAM augments row stays off until chosen).
         let version = d.integer(forKey: "settingsVersion")
         var panels = Self.defaultPanels
         if version >= 2, let stored = d.stringArray(forKey: "panels") {
             panels = Set(stored.compactMap(OverlayPanelKind.init(rawValue:)))
             if version < 3 { panels.insert(.farm) }
+            if version < 4 { panels.insert(.objectives) }
         }
-        if version < 3 {
+        if version < 4 {
             d.set(panels.map(\.rawValue), forKey: "panels")
-            d.set(3, forKey: "settingsVersion")
+            d.set(4, forKey: "settingsVersion")
         }
         enabledPanels = panels
         overlayEnabled = d.object(forKey: "overlayEnabled") as? Bool ?? true
@@ -138,9 +181,28 @@ final class AppSettings {
         autoAccept = d.bool(forKey: "autoAccept")
         notifyMatchFound = d.object(forKey: "notifyMatchFound") as? Bool ?? true
         notifyPostGame = d.object(forKey: "notifyPostGame") as? Bool ?? true
+        buildTier = d.string(forKey: "buildTier").flatMap(BuildTierPreference.init(rawValue:)) ?? .mine
+        lastKnownTier = d.string(forKey: "lastKnownTier")
+        showMatchupCard = d.object(forKey: "showMatchupCard") as? Bool ?? true
+        showPickBoard = d.object(forKey: "showPickBoard") as? Bool ?? true
+        pickBoardSort = d.string(forKey: "pickBoardSort").flatMap(PickBoardSort.init(rawValue:)) ?? .meta
+        showEnemyRunes = d.object(forKey: "showEnemyRunes") as? Bool ?? true
+        objectiveSound = d.bool(forKey: "objectiveSound")
+        objectiveSoundLead = d.object(forKey: "objectiveSoundLead") as? Int ?? 30
+        objectiveHotkeys = d.object(forKey: "objectiveHotkeys") as? Bool ?? true
+        showAugmentsOnLoading = d.object(forKey: "showAugmentsOnLoading") as? Bool ?? true
+        showGameGrade = d.object(forKey: "showGameGrade") as? Bool ?? true
+        recordTimeline = d.object(forKey: "recordTimeline") as? Bool ?? true
+        bookmarkHotkey = d.object(forKey: "bookmarkHotkey") as? Bool ?? true
+        lookupRegion = d.string(forKey: "lookupRegion")
+        lastKnownRegion = d.string(forKey: "lastKnownRegion")
     }
 
-    static let defaultPanels: Set<OverlayPanelKind> = [.scout, .cooldowns, .farm, .gold, .build]
+    static let defaultPanels: Set<OverlayPanelKind> = [.scout, .cooldowns, .farm, .objectives, .gold, .build]
+
+    private static func store(_ value: String?, _ key: String, _ defaults: UserDefaults) {
+        if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+    }
 
     func isEnabled(_ panel: OverlayPanelKind) -> Bool {
         enabledPanels.contains(panel)

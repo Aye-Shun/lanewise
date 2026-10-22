@@ -52,7 +52,7 @@ struct ItemSetWriter {
         add("5th item options", meta.fifth.prefix(3).compactMap(\.items.first))
         add("6th item options", meta.sixth.prefix(3).compactMap(\.items.first))
 
-        let role = mode == .aram ? "ARAM" : position?.label
+        let role = mode.isAram ? "ARAM" : position?.label
         return [
             "uid": uid,
             "title": "Lanewise: \(champion.name)" + (role.map { " (\($0))" } ?? ""),
@@ -62,7 +62,7 @@ struct ItemSetWriter {
             "sortrank": 0,
             "startedFrom": "blank",
             "associatedChampions": [champion.key],
-            "associatedMaps": [mode == .aram ? 12 : 11],
+            "associatedMaps": [mode.isAram ? 12 : 11],
             "preferredItemSlots": [[String: Any]](),
             "blocks": blocks,
         ]

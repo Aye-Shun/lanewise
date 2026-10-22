@@ -43,6 +43,7 @@ final class OverlayManager {
     /// Key polling only runs during a game; outside games Lanewise does no periodic overlay work
     /// and the windows are released.
     func handlePhase(_ phase: GamePhase) {
+        HotKeys.shared.setInGameHotkeys(phase.isInGame)
         if phase.isInGame {
             startPolling()
         } else {
@@ -115,7 +116,8 @@ final class OverlayManager {
         let settings = AppSettings.shared
         guard settings.overlayEnabled else { return [] }
         // Move mode shows every enabled module, even between games, so the windows can be placed.
-        if isMoveMode { return settings.enabledPanels }
+        // (Objectives and Augments have nothing to show yet, so they stay out of it. Track 2: drop the filter.)
+        if isMoveMode { return settings.enabledPanels.subtracting([.objectives, .augments]) }
         guard monitor.phase.isInGame else { return [] }
         let demo = monitor.status == .demo
         if settings.onlyOverGame && !demo && !GameWindow.isFrontmost { return [] }
@@ -133,7 +135,8 @@ final class OverlayManager {
             case .cooldowns: supported = hasLive && mode.showsCooldowns
             case .gold: supported = hasLive && mode.showsGold
             case .build: supported = mode.showsBuilds && monitor.myChampionId != nil
-            case .farm: supported = hasLive && mode == .summonersRift
+            case .farm: supported = hasLive && mode.isRift
+            case .objectives, .augments: supported = false
             }
             guard supported else { continue }
 
@@ -143,6 +146,7 @@ final class OverlayManager {
             case .cooldowns, .farm: visible = true
             case .gold: visible = held
             case .build: visible = held || shop
+            case .objectives, .augments: visible = true
             }
             if visible { result.insert(panel) }
         }

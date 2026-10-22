@@ -85,6 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.onPhaseChange = { phase in OverlayManager.shared.handlePhase(phase) }
         HotKeys.registerDefaults()
         LoginItem.enableByDefaultOnce()
+        // Cached OP.GG answers are only good for 6 hours; clear out the ones nobody asked for in a week.
+        Task.detached(priority: .background) { DiskCache.prune(olderThan: 7 * 86400) }
         if AppSettings.shared.notifyMatchFound || AppSettings.shared.notifyPostGame {
             Notifier.requestAuthorization()
         }
@@ -124,7 +126,9 @@ struct MenuBarContent: View {
         Divider()
         Menu("Preview") {
             Button("Draft") { monitor.enterDemo(.champSelect) }
+            Button("Loading Screen") { monitor.enterDemo(.loadingScreen) }
             Button("In Game") { monitor.enterDemo(.inGame) }
+            Button("ARAM Mayhem") { monitor.enterDemo(.inGame, mode: .aramMayhem) }
             if monitor.status == .demo {
                 Button("End Preview") { monitor.exitDemo() }
             }

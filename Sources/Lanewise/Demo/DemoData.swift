@@ -78,7 +78,7 @@ enum DemoData {
     /// Pairs that queued together; the second player's recent games mirror the first's.
     private static let duos = [(3, 4), (8, 9)]
 
-    private static let championPool = [266, 103, 222, 412, 64, 122, 99, 145, 89, 234, 157, 61, 86, 81, 111, 104, 238, 517, 875, 887]
+    static let championPool = [266, 103, 222, 412, 64, 122, 99, 145, 89, 234, 157, 61, 86, 81, 111, 104, 238, 517, 875, 887]
 
     private static let spellIDs = [
         "Flash": "SummonerFlash", "Teleport": "SummonerTeleport", "Smite": "SummonerSmite", "Ignite": "SummonerDot",
@@ -167,6 +167,7 @@ enum DemoData {
                 championName: spec.championName,
                 rawChampionName: "game_character_displayname_\(rawName)",
                 riotId: "\(spec.name)#\(spec.tag)",
+                riotIdGameName: spec.name,
                 team: index < 5 ? "ORDER" : "CHAOS",
                 level: spec.live.level,
                 position: spec.role,
@@ -180,7 +181,8 @@ enum DemoData {
                 summonerSpells: LiveSummonerSpells(
                     summonerSpellOne: spell(spec.spells.0),
                     summonerSpellTwo: spell(spec.spells.1)
-                )
+                ),
+                runes: liveRunes(index)
             ))
         }
 
@@ -192,7 +194,8 @@ enum DemoData {
             live: LiveGameData(
                 activePlayer: .init(riotId: "\(me.name)#\(me.tag)"),
                 allPlayers: livePlayers,
-                gameData: .init(gameMode: "CLASSIC", gameTime: 872)
+                gameData: .init(gameMode: "CLASSIC", gameTime: 872),
+                events: eventList(liveEvents)
             )
         )
     }
@@ -250,7 +253,8 @@ enum DemoData {
                 damage: 600 * minutes + Int.random(in: 0...9000, using: &rng),
                 vision: Int.random(in: 8...40, using: &rng), level: min(6 + minutes / 3, 18),
                 items: items(for: match.championId, minutes: minutes, rng: &rng),
-                spells: aram ? [4, 32] : [4, 14], keystone: 8112, secondaryStyle: 8200
+                spells: aram ? [4, 32] : [4, 14], keystone: 8112, secondaryStyle: 8200,
+                position: aram ? nil : position(forChampion: match.championId)
             )
             return HistoryGame(gameId: match.gameId, createdAt: match.createdAt, durationSeconds: match.durationSeconds,
                                queueId: queue, mapId: aram ? 12 : 11, gameMode: aram ? "ARAM" : "CLASSIC", me: me)

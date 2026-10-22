@@ -21,12 +21,14 @@ struct HistoryPlayer: Identifiable, Hashable {
     let spells: [Int]
     let keystone: Int?
     let secondaryStyle: Int?
+    /// TOP, JUNGLE, MIDDLE, BOTTOM or UTILITY; nil when unknown (ARAM, or the client couldn't tell).
+    let position: String?
 
     var kda: Double { Double(kills + assists) / Double(max(deaths, 1)) }
 
     init(id: Int, puuid: String?, name: String?, championId: Int, teamId: Int, win: Bool,
          kills: Int, deaths: Int, assists: Int, cs: Int, gold: Int, damage: Int, vision: Int, level: Int,
-         items: [Int], spells: [Int], keystone: Int?, secondaryStyle: Int?) {
+         items: [Int], spells: [Int], keystone: Int?, secondaryStyle: Int?, position: String? = nil) {
         self.id = id
         self.puuid = puuid
         self.name = name
@@ -45,6 +47,7 @@ struct HistoryPlayer: Identifiable, Hashable {
         self.spells = spells
         self.keystone = keystone
         self.secondaryStyle = secondaryStyle
+        self.position = position
     }
 
     init?(participant: LCUParticipant, identity: LCUParticipantIdentity.Player?) {
@@ -73,8 +76,21 @@ struct HistoryPlayer: Identifiable, Hashable {
             items: stats.items,
             spells: [participant.spell1Id, participant.spell2Id].compactMap { $0 }.filter { $0 != 0 },
             keystone: stats.perk0.flatMap { $0 == 0 ? nil : $0 },
-            secondaryStyle: stats.perkSubStyle.flatMap { $0 == 0 ? nil : $0 }
+            secondaryStyle: stats.perkSubStyle.flatMap { $0 == 0 ? nil : $0 },
+            position: Self.position(lane: participant.timeline?.lane, role: participant.timeline?.role)
         )
+    }
+
+    /// The client's legacy lane and role as an assigned position. A duo lane is bot, and its support is UTILITY.
+    private static func position(lane: String?, role: String?) -> String? {
+        switch lane?.uppercased() {
+        case "TOP": return "TOP"
+        case "JUNGLE": return "JUNGLE"
+        case "MIDDLE", "MID": return "MIDDLE"
+        case "BOTTOM", "BOT":
+            return ["DUO_SUPPORT", "SUPPORT"].contains(role?.uppercased() ?? "") ? "UTILITY" : "BOTTOM"
+        default: return nil
+        }
     }
 }
 

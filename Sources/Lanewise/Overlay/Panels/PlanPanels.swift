@@ -98,7 +98,7 @@ struct CompositionReadout: View {
                 ForEach(enemyComp.hardCCChampions, id: \.self) { Avatar(champion: $0, size: 16) }
             }
         }
-        .task(id: (allies + enemies).map(String.init).joined(separator: ",") + mode.rawValue) {
+        .task(id: (allies + enemies).map(String.init).joined(separator: ",") + mode.rawValue + (BuildTier.filter(in: mode) ?? "")) {
             for key in allies + enemies {
                 await store.ensureChampion(key, nil, mode)
             }

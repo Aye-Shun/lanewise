@@ -19,8 +19,8 @@ struct OverlayHost: View {
         PanelChrome(window: window) {
             switch window {
             case .lanes: LanesPanel()
-            case .hud: HUDStack(modules: [.cooldowns, .farm])
-            case .hudTab: HUDStack(modules: [.gold, .build])
+            case .hud: HUDStack(modules: OverlayPanelKind.hudModules.filter { $0.window == .hud })
+            case .hudTab: HUDStack(modules: OverlayPanelKind.hudModules.filter { $0.window == .hudTab })
             }
         }
         .environment(GameMonitor.shared)
@@ -63,6 +63,8 @@ struct PanelContent: View {
         case .gold: GoldDiffPanel()
         case .build: NextItemPanel()
         case .farm: CSPanel()
+        case .objectives: ObjectiveTimersPanel()
+        case .augments: AugmentsPanel()
         }
     }
 }

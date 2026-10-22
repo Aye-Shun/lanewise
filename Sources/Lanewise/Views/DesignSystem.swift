@@ -94,6 +94,8 @@ enum Palette {
         case .gold: Color(nsColor: NSColor(hex: 0xFFCC00))
         case .build: Color(nsColor: NSColor(hex: 0x8E8E93))
         case .farm: Color(nsColor: NSColor(hex: 0x34C759))
+        case .objectives: Color(nsColor: NSColor(hex: 0xAF52DE))
+        case .augments: Color(nsColor: NSColor(hex: 0xFF2D55))
         }
     }
 }

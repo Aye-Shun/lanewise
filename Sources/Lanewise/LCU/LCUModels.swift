@@ -10,6 +10,9 @@ struct Lossy<T: Decodable>: Decodable {
     init(from decoder: Decoder) throws {
         value = try? T(from: decoder)
     }
+    init(_ value: T?) {
+        self.value = value
+    }
 }
 
 // MARK: - Summoner
@@ -87,6 +90,13 @@ struct LCUParticipant: Decodable {
     var spell1Id: Int?
     var spell2Id: Int?
     var stats: Stats?
+    /// The client's legacy lane guess. Often NONE or DUO, so treat it as a hint.
+    var timeline: Timeline?
+
+    struct Timeline: Decodable {
+        var lane: String?
+        var role: String?
+    }
 
     struct Stats: Decodable {
         var win: Bool?
@@ -134,6 +144,31 @@ struct LCUMastery: Decodable {
     var championPoints: Int?
 }
 
+// MARK: - Account
+
+/// `/lol-champions/v1/owned-champions-minimal`.
+struct LCUOwnedChampion: Decodable {
+    var id: Int?
+    var ownership: Ownership?
+    var freeToPlay: Bool?
+
+    struct Ownership: Decodable {
+        var owned: Bool?
+        var rental: Rental?
+    }
+
+    struct Rental: Decodable {
+        var rented: Bool?
+    }
+}
+
+/// `/riotclient/region-locale`.
+struct LCURegionLocale: Decodable {
+    var region: String?
+    var webRegion: String?
+    var locale: String?
+}
+
 // MARK: - Champ select
 
 struct LCUChampSelectSession: Decodable {
@@ -142,6 +177,12 @@ struct LCUChampSelectSession: Decodable {
     var theirTeam: [LCUChampSelectPlayer]?
     /// Pick and ban turns, grouped by round. A completed "pick" by your cell is your lock-in.
     var actions: [[Lossy<LCUChampSelectAction>]]?
+    var bans: Bans?
+
+    struct Bans: Decodable {
+        var myTeamBans: [Int]?
+        var theirTeamBans: [Int]?
+    }
 }
 
 struct LCUChampSelectAction: Decodable {

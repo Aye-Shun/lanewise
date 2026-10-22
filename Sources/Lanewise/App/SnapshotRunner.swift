@@ -4,9 +4,13 @@ import SwiftUI
 /// Renders screens with demo data to PNG files without showing any window, for checking the
 /// UI without a running game: `Lanewise --snapshot out.png --scene draft`.
 ///
-/// Scenes: overview, history, lookup, draft, players, players-inspector, plan, scoreboard, settings,
-/// settings-general, overlays.
-/// Add `--appearance light` to render the light appearance.
+/// Scenes: overview, history, history-detail, lookup, lookup-opgg, pool, draft, pickboard, players,
+/// players-inspector, plan, plan-loading, scoreboard, settings, settings-general, overlays,
+/// overlays-aram, loading, loading-aram.
+/// Diagnostics (they print instead of rendering): timer-test, tab-stress, window-sizing, objective-test,
+/// decode-test, mode-test.
+/// Add `--appearance light` to render the light appearance, and `--sort meta|matchup|teamFit|mine` to
+/// pick the pick board's order in `pickboard`. Scenes never write settings.
 @MainActor
 enum SnapshotRunner {
     private static var delegate: Delegate?
@@ -24,6 +28,7 @@ enum SnapshotRunner {
         let output: String
         let scene: String
         let appearance: String
+        let sort: String?
         private var window: NSWindow?
 
         init(output: String, arguments: [String]) {
@@ -38,6 +43,11 @@ enum SnapshotRunner {
             } else {
                 appearance = "dark"
             }
+            if let index = arguments.firstIndex(of: "--sort"), index + 1 < arguments.count {
+                sort = arguments[index + 1]
+            } else {
+                sort = nil
+            }
         }
 
         func applicationDidFinishLaunching(_ notification: Notification) {
@@ -49,9 +59,18 @@ enum SnapshotRunner {
 
         @MainActor
         private func render() async {
+            if scene == "mode-test" {
+                Self.modeTest()
+                return
+            }
             await DataDragon.shared.load()
             let monitor = GameMonitor.shared
-            monitor.enterDemo(["champselect", "draft"].contains(scene) ? .champSelect : .inGame)
+            SnapshotHooks.pickBoardSort = sort.flatMap(PickBoardSort.init(rawValue:))
+            monitor.enterDemo(Self.stage(scene), mode: Self.mode(scene))
+            if scene == "decode-test" {
+                Self.decodeTest()
+                return
+            }
 
             let enemies = Role.sorted((monitor.live?.allPlayers ?? []).filter { !$0.isBlueSide })
             if scene == "timer-test" {
@@ -87,7 +106,20 @@ enum SnapshotRunner {
             for key in monitor.allyChampions + monitor.enemyChampions {
                 await store.ensureChampion(key, nil, monitor.gameMode)
             }
+            // The demo lane is Ahri against Yasuo in mid; ARAM Mayhem has augments instead.
+            let laneOpponent = monitor.laneOpponentChampion ?? DataDragon.shared.champion(named: "Yasuo")?.key
+            await store.ensureMatchup(monitor.myChampionId, laneOpponent, monitor.myPosition ?? .mid)
+            if monitor.gameMode.hasAugments { await store.ensureAugments(monitor.myChampionId) }
             var urls = DemoData.imageURLs()
+            // Runes on the Lanes tile (every player's keystone and trees) and in the matchup card.
+            let liveRunes = (monitor.live?.allPlayers ?? []).compactMap(\.runes)
+            urls += liveRunes.flatMap { [$0.keystone?.id, $0.primaryRuneTree?.id, $0.secondaryRuneTree?.id] }
+                .compactMap { $0 }.compactMap { DataDragon.shared.runeIcon($0) }
+            if let matchup = store.matchup(monitor.myChampionId, laneOpponent, monitor.myPosition ?? .mid)?.value {
+                urls += (matchup.runes?.allPerkIDs ?? []).compactMap { DataDragon.shared.runeIcon($0) }
+                urls += [matchup.runes?.primaryPageId, matchup.runes?.secondaryPageId].compactMap { $0 }.compactMap { DataDragon.shared.runeIcon($0) }
+                urls += ([matchup.starter, matchup.boots].compactMap { $0 } + matchup.core).flatMap(\.items).compactMap { DataDragon.shared.itemIcon($0) }
+            }
             if let meta = store.champion(monitor.myChampionId, monitor.myPosition, monitor.gameMode)?.value {
                 let items = [meta.starter, meta.core, meta.boots].compactMap { $0?.items }.flatMap { $0 }
                     + (meta.fourth + meta.fifth + meta.sixth).flatMap(\.items)
@@ -102,6 +134,14 @@ enum SnapshotRunner {
                 for url in Set(urls) { group.addTask { _ = await ImageCache.shared.image(for: url) } }
             }
 
+            await SnapshotHooks.prepareLanes(scene)
+            await SnapshotHooks.prepareHUD(scene)
+            await SnapshotHooks.prepareHistory(scene)
+
+            if scene == "objective-test" {
+                await ObjectiveDiagnostics.run()
+                return
+            }
             if scene == "tab-stress" {
                 // Diagnostic: flip "Tab held" rapidly on a real, offscreen HUD window and check the
                 // window always ends up the size of its content.
@@ -157,8 +197,9 @@ enum SnapshotRunner {
             let navigation = Navigation.shared
             switch scene {
             case "overview": navigation.selection = .overview
-            case "lookup":
+            case "lookup", "lookup-opgg":
                 navigation.selection = .lookup
+                PlayerLookupStore.shared.forceOPGG = scene == "lookup-opgg"
                 await PlayerLookupStore.shared.search("Windwall#YAS")
                 if let store = PlayerLookupStore.shared.history {
                     let urls = store.games.flatMap { $0.me.items }.compactMap { DataDragon.shared.itemIcon($0) }
@@ -173,7 +214,7 @@ enum SnapshotRunner {
                     }
                 }
                 size.height = 1000
-            case "history":
+            case "history", "history-detail":
                 navigation.selection = .history
                 await MatchHistoryStore.shared.reload()
                 if let first = MatchHistoryStore.shared.games.first {
@@ -186,13 +227,17 @@ enum SnapshotRunner {
                         for url in Set(urls) { group.addTask { _ = await ImageCache.shared.image(for: url) } }
                     }
                 }
-                size.height = 1000
+                size.height = scene == "history" ? 1000 : 1500
             case "champselect", "draft":
                 navigation.selection = .draft
                 size.height = 1200
-            case "plan":
+            case "pickboard":
+                navigation.selection = .draft
+                size.height = 2200
+            case "plan", "plan-loading":
                 navigation.selection = .plan
                 size.height = 1000
+            case "pool": navigation.selection = .pool
             case "scoreboard": navigation.selection = .scoreboard
             case "players-inspector":
                 navigation.selection = .players
@@ -205,11 +250,13 @@ enum SnapshotRunner {
             switch scene {
             case "settings":
                 view = AnyView(OverlaySettings().frame(width: 520))
-                size = CGSize(width: 520, height: 1180)
+                size = CGSize(width: 520, height: 1500)
             case "settings-general":
                 view = AnyView(GeneralSettings().frame(width: 520))
-                size = CGSize(width: 520, height: 1050)
-            case "overlays":
+                size = CGSize(width: 520, height: 1500)
+            case "overlays", "overlays-aram", "loading", "loading-aram":
+                // (The preview shows everything a held Tab would, so this only makes it explicit.)
+                if scene == "overlays-aram" { OverlayManager.shared.debugTabOverride = true }
                 view = AnyView(OverlayGallery())
                 size = CGSize(width: 700, height: 640)
             default:
@@ -234,6 +281,185 @@ enum SnapshotRunner {
             }
             window.orderOut(nil)
         }
+    }
+}
+
+extension SnapshotRunner.Delegate {
+    /// Which part of a game a scene shows.
+    static func stage(_ scene: String) -> GameMonitor.DemoStage {
+        switch scene {
+        case "champselect", "draft", "pickboard": .champSelect
+        case "loading", "plan-loading", "loading-aram": .loadingScreen
+        default: .inGame
+        }
+    }
+
+    static func mode(_ scene: String) -> GameMonitor.DemoMode {
+        ["overlays-aram", "loading-aram"].contains(scene) ? .aramMayhem : .ranked
+    }
+
+    /// Diagnostic: the queue-to-mode table.
+    @MainActor
+    static func modeTest() {
+        for queue in [400, 420, 430, 440, 450, 480, 490, 700, 900, 1010, 1300, 1700, 1900, 2400] {
+            let map = [450, 2400].contains(queue) ? 12 : queue == 1700 ? 30 : 11
+            let mode = GameMode(mapId: map, queueId: queue)
+            print("queue \(queue) (map \(map)): \(mode.rawValue), metaMode \(mode.metaMode ?? "nil"), position \(mode.metaPositionArgument(.mid)), isRift \(mode.isRift), isAram \(mode.isAram), hasAugments \(mode.hasAugments)")
+        }
+    }
+
+    /// Diagnostic: the sample payloads in `Fixtures` decode, and the preview's event log is filled.
+    /// The `in-game hotkeys` and `settings` lines read this Mac (global hotkeys another app may hold,
+    /// the saved panel list), so a FAIL there alone is not necessarily a regression.
+    @MainActor
+    static func decodeTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let decoder = JSONDecoder()
+
+        // Live Client: events decode one by one, and new fields are optional.
+        if let live = try? decoder.decode(LiveGameData.self, from: Data(Fixtures.allGameData.utf8)) {
+            let events = live.events?.events ?? []
+            let kept = events.compactMap(\.value)
+            check("allgamedata", kept.count == 5 && events.count == 6, "\(kept.count) of \(events.count) events kept, names \(kept.map(\.name).joined(separator: ","))")
+            let runes = live.allPlayers.compactMap(\.runes)
+            check("runes", runes.count == 2 && runes.first?.keystone?.id == 8112, "\(runes.count) players with runes, first keystone \(runes.first?.keystone?.id ?? 0)")
+            let me = live.allPlayers.first
+            let names = ["Moonlit Fox", "Moonlit Fox#NA1", "moonlit fox"].map { me?.matches(name: $0) ?? false }
+            check("player names", names == [true, true, true] && me?.matches(name: "Windwall") == false, "\(names)")
+            check("fields", live.gameData?.mapNumber == 11 && live.activePlayer?.level == 12 && live.activePlayer?.currentGold == 850.5,
+                  "mapNumber \(live.gameData?.mapNumber ?? 0), level \(live.activePlayer?.level ?? 0), gold \(live.activePlayer?.currentGold ?? 0)")
+            let dragon = kept.first { $0.name == "DragonKill" }
+            let turret = kept.first { $0.name == "TurretKilled" }
+            check("event fields", dragon?.stolen == false && dragon?.dragonType == "Fire" && turret?.structure == "Turret_T2_C_05_A",
+                  "dragon \(dragon?.dragonType ?? "-"), turret \(turret?.structure ?? "-")")
+        } else {
+            check("allgamedata", false, "did not decode")
+        }
+        if let live = try? decoder.decode(LiveGameData.self, from: Data(Fixtures.allGameDataWithoutEvents.utf8)) {
+            check("no events or runes", live.events == nil && live.allPlayers.first?.runes == nil, "decoded \(live.allPlayers.count) player, events nil: \(live.events == nil)")
+        } else {
+            check("no events or runes", false, "did not decode")
+        }
+        // Events or runes of the wrong type read as empty; the snapshot still decodes.
+        let plainPlayer = #"{"championName": "Annie", "team": "ORDER", "items": [], "scores": {}, "runes": "none"}"#
+        let halfPlayer = #"{"championName": "Ahri", "team": "CHAOS", "items": [], "scores": {}, "runes": {"keystone": "8112", "primaryRuneTree": {"id": 8100}}}"#
+        var oddShapes = 0
+        for events in [#""none""#, #"{"Events": 5}"#, "[]"] {
+            let json = #"{"allPlayers": [\#(plainPlayer), \#(halfPlayer)], "events": \#(events), "gameData": {"gameTime": 5.0}}"#
+            if let live = try? decoder.decode(LiveGameData.self, from: Data(json.utf8)), live.allPlayers.count == 2,
+               (live.events?.events ?? []).isEmpty, live.allPlayers[1].runes?.keystone == nil,
+               live.allPlayers[1].runes?.primaryRuneTree?.id == 8100 {
+                oddShapes += 1
+            }
+        }
+        check("odd shapes", oddShapes == 3, "\(oddShapes) of 3 payloads with misshapen events or runes still decoded")
+        // The newer fields read as missing when they have the wrong type; the older ones still decode.
+        let oddFields = #"""
+        {"activePlayer": {"riotId": "A#1", "riotIdGameName": 5, "level": "12", "currentGold": "lots"},
+         "allPlayers": [{"championName": "Ahri", "team": "ORDER", "items": [], "scores": {}, "riotIdGameName": ["x"], "runes": 5}],
+         "events": 7, "gameData": {"gameMode": "CLASSIC", "gameTime": 5.0, "mapNumber": "eleven"}}
+        """#
+        if let live = try? decoder.decode(LiveGameData.self, from: Data(oddFields.utf8)) {
+            let player = live.allPlayers.first
+            let missing = live.activePlayer?.riotIdGameName == nil && live.activePlayer?.level == nil && live.activePlayer?.currentGold == nil
+                && live.gameData?.mapNumber == nil && player?.riotIdGameName == nil && player?.runes?.keystone == nil && (live.events?.events ?? []).isEmpty
+            check("odd field types", missing && live.activePlayer?.riotId == "A#1" && live.gameData?.gameTime == 5.0 && player?.championName == "Ahri",
+                  "level, gold, map number, game name and events read as missing and the runes as empty; riotId \(live.activePlayer?.riotId ?? "-"), time \(live.gameData?.gameTime ?? 0)")
+        } else {
+            check("odd field types", false, "did not decode")
+        }
+        // The first release's fields are still required: a player without a team fails the snapshot, as before.
+        check("required fields", (try? decoder.decode(LiveGameData.self, from: Data(#"{"allPlayers": [{"championName": "Ahri", "items": [], "scores": {}}]}"#.utf8))) == nil,
+              "a player without a team is rejected")
+
+        // OP.GG.
+        if let matchup = MetaStore.parseMatchup(Data(Fixtures.matchupGuide.utf8), my: 103, opponent: 157, position: .mid) {
+            let rate = matchup.headToHeadWinRate.map { String(format: "%.1f%%", $0 * 100) } ?? "nil"
+            check("matchup guide", rate == "52.4%" && matchup.headToHeadGames == 1266,
+                  "head-to-head \(rate) over \(matchup.headToHeadGames ?? 0) games, lane \(matchup.laneAdvantage), solo kills \(matchup.soloKillAdvantage), style \(matchup.playStyle ?? "-"), keystone \(matchup.runes?.keystone ?? 0), \(matchup.core.count) core builds, max order \(matchup.skillMaxOrder.joined())")
+            // The full table feeds the pick board; a repeated row keeps its larger sample.
+            check("matchup counters", matchup.counters.count == 2 && matchup.counters[157]?.play == 1266 && matchup.counters[517]?.win == 797,
+                  "\(matchup.counters.count) champions, Yasuo \(matchup.counters[157]?.win ?? 0) of \(matchup.counters[157]?.play ?? 0)")
+        } else {
+            check("matchup guide", false, "did not decode")
+        }
+        if let data = try? OPGGClient.payload(text: Fixtures.augments), let augments = try? MetaStore.parseAugments(data) {
+            check("augments", augments.count == 2 && augments.first?.name == "Outlaw's Grit" && augments.compactMap(\.tier) == [3, 4],
+                  "\(augments.count) of 4 augments (the one without a name and the one nobody took are dropped), tiers \(augments.compactMap(\.tier)), first performance \(augments.first?.performance ?? 0), tags stripped: \(augments.first?.desc?.contains("<") == false)")
+        } else {
+            check("augments", false, "did not decode")
+        }
+        if let data = try? OPGGClient.payload(text: Fixtures.laneMeta), let lanes = MetaStore.parseLaneMeta(data) {
+            let mid = lanes[.mid] ?? []
+            check("lane meta", (lanes[.top]?.count ?? 0) == 1 && mid.count == 3,
+                  "top \(lanes[.top]?.count ?? 0), mid \(mid.count), Ahri tier \(mid.first?.tier ?? 0) role rate \(mid.first?.roleRate ?? 0), rip champions \(mid.filter(\.isRip).count)")
+        } else {
+            check("lane meta", false, "did not decode")
+        }
+
+        // Build tiers: which group of ranks each rank reads, and what is tried when that has too few games.
+        func ranked(_ tier: String) -> RankInfo { RankInfo(tier: tier, division: "I", leaguePoints: 0, wins: 0, losses: 0) }
+        let tiers = ["IRON", "GOLD", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER", "NONE"]
+            .map { BuildTier.filter(for: .mine, rank: ranked($0), lastKnownTier: nil) ?? "nil" }
+        let fromMemory = BuildTier.filter(for: .mine, rank: nil, lastKnownTier: "DIAMOND")
+        let fixed = [BuildTier.filter(for: .emeraldPlus, rank: ranked("GOLD"), lastKnownTier: nil), BuildTier.filter(for: .all, rank: ranked("GOLD"), lastKnownTier: nil)]
+        check("build tiers", tiers == ["iron", "gold", "emerald", "diamond_plus", "master_plus", "master_plus", "master_plus", "all"]
+                && fromMemory == "diamond_plus" && BuildTier.filter(for: .mine, rank: nil, lastKnownTier: nil) == "all"
+                && fixed.first! == nil && fixed.last! == "all",
+              "\(tiers.joined(separator: ",")); last known Diamond: \(fromMemory ?? "nil")")
+        let wider = [nil, "gold", "emerald", "diamond_plus", "master_plus", "all"].map { BuildTier.broaderFilters(than: $0).joined(separator: ">") }
+        check("wider tiers", wider == ["all", "all", "emerald_plus>all", "emerald_plus>all", "emerald_plus>all", ""], "\(wider.map { $0.isEmpty ? "-" : $0 })")
+        let labels = [nil, "gold", "emerald_plus", "diamond_plus", "master_plus", "all"].map { BuildTier.label($0) }
+        check("tier labels", labels == ["Emerald+", "Gold", "Emerald+", "Diamond+", "Master+", "All ranks"], labels.joined(separator: ", "))
+        let offRift = [GameMode.aram, .aramMayhem, .urf, .nexusBlitz].map { BuildTier.filter(in: $0) ?? "nil" }
+        check("tier outside the Rift", offRift == ["all", "all", "all", "all"], offRift.joined(separator: ","))
+
+        // First blood is announced next to its kill; either order gives one entry.
+        let kill = #"{"EventID": 1, "EventName": "ChampionKill", "EventTime": 100.0, "KillerName": "A", "VictimName": "B"}"#
+        let blood = #"{"EventID": 2, "EventName": "FirstBlood", "EventTime": 100.0, "Recipient": "A"}"#
+        let reversedKill = kill.replacingOccurrences(of: "\"EventID\": 1", with: "\"EventID\": 2")
+        let reversedBlood = blood.replacingOccurrences(of: "\"EventID\": 2", with: "\"EventID\": 1")
+        for (name, feed) in [("kill, then first blood", [kill, blood]), ("first blood, then kill", [reversedBlood, reversedKill])] {
+            let json = #"{"allPlayers": [], "events": {"Events": [\#(feed.joined(separator: ","))]}, "gameData": {"gameTime": 101.0}}"#
+            let log = LiveEventLog()
+            if let live = try? decoder.decode(LiveGameData.self, from: Data(json.utf8)) {
+                log.ingest(live, gameId: 99, me: nil, opponent: nil, allyIsBlue: true)
+                check("first blood: \(name)", log.entries.count == 1 && log.entries.first?.kind == .firstBlood, "\(log.entries.map(\.kind.rawValue))")
+            } else {
+                check("first blood: \(name)", false, "did not decode")
+            }
+        }
+
+        // The preview's event log: one entry per event, first blood folded into its kill.
+        let log = LiveEventLog.shared
+        let before = log.entries.count
+        let kinds = log.entries.map(\.kind.rawValue).joined(separator: ",")
+        check("In-Game Preview events", GameMonitor.shared.status == .demo && before == 8, "\(before) entries (\(kinds))")
+        log.addBookmark()
+        check("bookmark", log.entries.count == before + 1 && log.entries.last { $0.kind == .bookmark }?.source == .manual, "\(log.entries.count) entries after a bookmark")
+        if let id = log.entries.first(where: { $0.kind == .bookmark })?.id { log.unmark(id) }
+        check("unmark", log.entries.count == before, "\(log.entries.count) entries after removing it")
+        let before2 = log.entries.count
+        if let live = GameMonitor.shared.live { log.ingest(live, gameId: 1, me: GameMonitor.shared.activeLivePlayer, opponent: GameMonitor.shared.laneOpponentLive, allyIsBlue: true) }
+        check("same events again", log.entries.count == before2, "\(log.entries.count) entries after ingesting the same snapshot")
+
+        // Hotkeys are system-wide, so they exist only while a game is on.
+        let settings = AppSettings.shared
+        let hotkeys = HotKeys.shared
+        hotkeys.setInGameHotkeys(true)
+        let held = hotkeys.inGameHotkeyCount
+        hotkeys.setInGameHotkeys(false)
+        let expected = (settings.bookmarkHotkey ? 1 : 0) + (settings.objectiveHotkeys ? 2 : 0)
+        let registered = held == expected && hotkeys.inGameHotkeyCount == 0
+        check("in-game hotkeys", registered,
+              "\(held) of \(expected) registered during a game, \(hotkeys.inGameHotkeyCount) after it" + (registered ? "" : " (another app may hold ⌃⇧B/D/N)"))
+
+        // Settings: the migration to version 4 adds the Objectives tile and leaves Augments off.
+        let version = UserDefaults.standard.integer(forKey: "settingsVersion")
+        let migrated = version == 4 && settings.enabledPanels.contains(.objectives) && !settings.enabledPanels.contains(.augments)
+        check("settings", migrated,
+              (migrated ? "" : "(reads this Mac's saved panels: Objectives on and Augments off unless you changed them) ")
+              + "settingsVersion \(version), panels \(settings.enabledPanels.map(\.rawValue).sorted().joined(separator: ",")), builds from \(settings.buildTier.rawValue)")
     }
 }
 
