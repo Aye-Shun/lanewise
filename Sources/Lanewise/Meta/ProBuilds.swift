@@ -10,7 +10,7 @@ struct ProBuild: Identifiable, Hashable {
     let tag: String
     /// The esports alias OP.GG lists for the account, when it has one.
     let proName: String?
-    /// "Master 721 LP", "Diamond 1 · 75 LP".
+    /// "Master 721 LP", "Diamond I · 75 LP".
     let tier: String?
     let champion: Int
     let win: Bool
@@ -194,7 +194,7 @@ final class ProBuildsStore {
         let points = info.lp.map { "\($0) LP" }
         // Master and up have no divisions.
         if ["Master", "Grandmaster", "Challenger"].contains(tier) { return [tier, points].compactMap { $0 }.joined(separator: " ") }
-        return ([[tier, info.division.map(String.init)].compactMap { $0 }.joined(separator: " ")] + [points].compactMap { $0 }).joined(separator: " · ")
+        return ([[tier, info.division.map { RankInfo.roman($0) }].compactMap { $0 }.joined(separator: " ")] + [points].compactMap { $0 }).joined(separator: " · ")
     }
 
     private static func date(from text: String) -> Date? {

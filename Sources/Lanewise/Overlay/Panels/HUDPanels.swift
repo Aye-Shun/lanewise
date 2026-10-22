@@ -42,7 +42,8 @@ struct LanesPanel: View {
         .task(id: enemyRunesKey) {
             // The usual page for each enemy, so the badge can tell when theirs isn't it.
             for enemy in enemiesWithRunes {
-                await store.ensureChampion(DataDragon.shared.championKey(live: enemy), MetaPosition(clientPosition: enemy.position), monitor.gameMode)
+                await store.ensureChampion(DataDragon.shared.championKey(live: enemy), MetaPosition(clientPosition: enemy.position), monitor.gameMode,
+                                           sample: .other)
             }
         }
     }
@@ -58,7 +59,7 @@ struct LanesPanel: View {
         let enemies = enemiesWithRunes
         guard !enemies.isEmpty else { return "" }
         return enemies.map { "\(DataDragon.shared.championKey(live: $0) ?? 0)\($0.position ?? "")" }.joined(separator: ",")
-            + monitor.gameMode.rawValue + (BuildTier.filter(in: monitor.gameMode) ?? "")
+            + monitor.gameMode.rawValue
     }
 }
 

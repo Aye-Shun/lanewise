@@ -49,11 +49,12 @@ struct TeamComposition {
         return .ad
     }
 
-    /// A Tank, or a Fighter (their first class tag in Data Dragon): the champions that take the front of a fight.
+    /// A Tank, or a Fighter (their first class tag in Data Dragon) that isn't also an Assassin or a Marksman: the
+    /// champions that take the front of a fight, not the skirmishers (Yasuo, Viego) who dive in and out.
     @MainActor
     static func isFrontline(_ key: Int) -> Bool {
-        let first = DataDragon.shared.champion(key)?.tags.first
-        return first == "Tank" || first == "Fighter"
+        let tags = DataDragon.shared.champion(key)?.tags ?? []
+        return tags.first == "Tank" || (tags.first == "Fighter" && !["Assassin", "Marksman"].contains(tags.dropFirst().first))
     }
 
     /// How a champion would round out this team (the teammates already picked): a damage type it's short on,
@@ -67,15 +68,15 @@ struct TeamComposition {
         let type = Self.estimatedType(key)
         if type == .ap || type == .hybrid {
             if apShare < 0.34 { parts.append((type == .ap ? 1 : 0.5, "Adds magic damage")) }
-            if type == .ap && apShare >= 0.7 { parts.append((-1, "Team is mostly magic damage")) }
+            if type == .ap && apShare >= 0.7 { parts.append((-1, "Team is already mostly magic damage")) }
         }
         if type == .ad || type == .hybrid {
             if adShare < 0.34 { parts.append((type == .ad ? 1 : 0.5, "Adds physical damage")) }
-            if type == .ad && adShare >= 0.7 { parts.append((-1, "Team is mostly physical damage")) }
+            if type == .ad && adShare >= 0.7 { parts.append((-1, "Team is already mostly physical damage")) }
         }
         if Self.isFrontline(key) {
             if frontline.isEmpty { parts.append((1.5, "Adds a frontline")) }
-            if frontline.count >= 3 { parts.append((-0.5, "Team has plenty of frontline")) }
+            if frontline.count >= 3 { parts.append((-0.5, "Team already has plenty of frontline")) }
         }
         if let id = DataDragon.shared.champion(key)?.id, Self.hardCC.contains(id), hardCCChampions.count < 2 {
             parts.append((0.5, "Adds hard crowd control"))

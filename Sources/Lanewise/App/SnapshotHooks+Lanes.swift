@@ -24,7 +24,7 @@ extension SnapshotHooks {
         // Situational items: the options for each threat.
         if let mine = monitor.myChampionId, let meta = store.champion(mine, monitor.myPosition, monitor.gameMode)?.value {
             var types: [Int: DamageType] = [:]
-            for key in monitor.enemyChampions { if let type = store.champion(key, nil, monitor.gameMode)?.value?.damageType { types[key] = type } }
+            for key in monitor.enemyChampions { if let type = store.champion(key, nil, monitor.gameMode, sample: .other)?.value?.damageType { types[key] = type } }
             let threats = SituationalItems.threats(enemies: monitor.enemyChampions, meta: meta, damageTypes: types)
             urls += threats.flatMap(\.options).map { DataDragon.shared.itemIcon($0.item) }
         }

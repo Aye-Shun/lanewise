@@ -8,7 +8,8 @@ extension SnapshotHooks {
         if let live = monitor.live {
             let allyIsBlue = monitor.activeLivePlayer?.isBlueSide ?? monitor.myTeamIsBlue
             for enemy in live.allPlayers where enemy.isBlueSide != allyIsBlue {
-                await MetaStore.shared.ensureChampion(DataDragon.shared.championKey(live: enemy), MetaPosition(clientPosition: enemy.position), monitor.gameMode)
+                await MetaStore.shared.ensureChampion(DataDragon.shared.championKey(live: enemy), MetaPosition(clientPosition: enemy.position), monitor.gameMode,
+                                                      sample: .other)
             }
         }
         if scene == "overlays-aram" {

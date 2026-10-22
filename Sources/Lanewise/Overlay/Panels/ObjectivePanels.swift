@@ -214,13 +214,20 @@ struct GamePlanHUDSections: View {
     @Environment(GameMonitor.self) private var monitor
     @Environment(AppSettings.self) private var settings
 
-    var body: some View {
+    /// Which sections show, so the screen can lay out around an empty column.
+    static func kinds(monitor: GameMonitor, settings: AppSettings) -> [OverlayPanelKind] {
         let mode = monitor.gameMode
         let hasLive = monitor.live != nil
-        if hasLive && mode.isRift { section(.objectives) }
+        var kinds: [OverlayPanelKind] = []
+        if hasLive && mode.isRift { kinds.append(.objectives) }
         if mode.hasAugments, monitor.myChampionId != nil, hasLive ? settings.isEnabled(.augments) : settings.showAugmentsOnLoading {
-            section(.augments)
+            kinds.append(.augments)
         }
+        return kinds
+    }
+
+    var body: some View {
+        ForEach(Self.kinds(monitor: monitor, settings: settings), id: \.self) { section($0) }
     }
 
     private func section(_ kind: OverlayPanelKind) -> some View {

@@ -175,16 +175,16 @@ struct GeneralSettings: View {
                 Toggle("Show the pick board", isOn: $settings.showPickBoard)
                 Toggle("Show the lane matchup", isOn: $settings.showMatchupCard)
                 Toggle("Situational items", isOn: $settings.showSituationalItems)
-                Toggle("Pro and top-player builds", isOn: $settings.showProBuilds)
+                Toggle("Top players' builds", isOn: $settings.showProBuilds)
                 if settings.showProBuilds {
-                    Picker("Pro builds from", selection: $settings.proBuildsRegion) {
+                    Picker("Top players' builds from", selection: $settings.proBuildsRegion) {
                         ForEach(OPGGRegion.allCases) { Text($0.rawValue).tag($0.rawValue) }
                     }
                 }
             } header: {
                 Text("Champ select")
             } footer: {
-                Text("Pro and top-player builds come from OP.GG. Nothing is copied to your client until you click \"Use these runes and items\".")
+                Text("Top players' builds come from OP.GG. Nothing is copied to your client until you click \"Use these runes and items\".")
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
@@ -515,7 +515,7 @@ struct ReleaseNotesView: View {
             "Game timeline: kills, objectives and the gold lead of each game, kept for your last 50 games. Press ⌃⇧B in game to mark a moment",
             "Player Lookup works without League running: pick a region and search any Riot ID",
             "Situational items: when the enemy stacks healing, shields, tanks or one damage type, the late item that answers it and why",
-            "Pro and top-player builds: the latest ranked game of top players on your champion in a region, and one click copies their runes and items to the client",
+            "Top players' builds: the latest ranked game of top players on your champion in a region, and one click copies their runes and items to the client",
             "Win-rate calendar and skill radar: your last weeks by day, and how you fight, farm and keep vision over your last 20 games, on the new Progress screen (⌘9)",
             "Improvement challenges: one goal over your next 5 games, such as fewer deaths or more CS per minute, done when you hit it in 3",
             "Duo partners: your win rate and stats with each friend you queue with",

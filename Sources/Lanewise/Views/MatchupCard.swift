@@ -20,7 +20,7 @@ struct MatchupCardSection: View {
         let mine = monitor.myChampionId
         let opponent = LanePrediction.laneOpponent(monitor, store)
 
-        if settings.showMatchupCard, monitor.gameMode.isRift, let mine, let position = monitor.myPosition {
+        if settings.showMatchupCard, monitor.gameMode.isRift, let mine, let position = monitor.myLane {
             Group {
                 if let opponent {
                     card(mine, opponent)
@@ -35,9 +35,11 @@ struct MatchupCardSection: View {
                     }
                 }
             }
-            .task(id: "\(mine)|\(opponent?.champion ?? 0)|\(opponent?.position.rawValue ?? "-")") {
+            .task(id: "\(mine)|\(opponent?.champion ?? 0)|\(opponent?.position.rawValue ?? "-")|\(monitor.localLockedIn)") {
                 // Lane meta's role rates are what the prediction runs on.
                 await store.ensureLaneMeta()
+                // The guide is about 47 KB: not for every champion hovered past.
+                guard await monitor.settledOnPick() else { return }
                 await store.ensureMatchup(mine, opponent?.champion, opponent?.position)
             }
         }

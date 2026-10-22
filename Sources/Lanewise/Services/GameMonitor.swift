@@ -98,6 +98,9 @@ final class GameMonitor {
     private(set) var bannedChampions: Set<Int> = []
     /// You have locked in (always true in modes with no lock-in, like ARAM).
     private(set) var localLockedIn = false
+    /// The role picked on the pick board in a queue that assigns none (blind pick), for this champ select and the
+    /// game after it. In memory only.
+    var chosenRole: MetaPosition?
 
     enum LoadoutImportStatus: Equatable {
         case idle
@@ -166,6 +169,18 @@ final class GameMonitor {
 
     var myPosition: MetaPosition? {
         MetaPosition(clientPosition: activeLivePlayer?.position.nonEmpty ?? localSlot?.position)
+    }
+
+    /// Your lane: the one the queue assigns, else the one you chose on the pick board.
+    var myLane: MetaPosition? { myPosition ?? chosenRole }
+
+    /// For a request about the champion you're hovering in champ select: waits out a short pause, so browsing past
+    /// champions doesn't ask OP.GG about each one. False when the task was cancelled meanwhile (the hover moved on).
+    /// Locked in, the loading screen, in game and the preview don't wait.
+    func settledOnPick() async -> Bool {
+        guard phase == .champSelect, !localLockedIn, status != .demo else { return true }
+        try? await Task.sleep(for: .milliseconds(600))
+        return !Task.isCancelled
     }
 
     var laneOpponentLive: LivePlayer? {
@@ -284,7 +299,7 @@ final class GameMonitor {
             mapId = 11
         case .aramMayhem:
             queueId = 2400
-            queueName = "ARAM: Mayhem"
+            queueName = "ARAM Mayhem"
             mapId = 12
         }
         profiles = demo.profiles.mapValues { .loaded($0) }
@@ -455,6 +470,7 @@ final class GameMonitor {
             loadoutImport = .idle
             bannedChampions = []
             localLockedIn = false
+            chosenRole = nil
             if status != .demo {
                 queueId = nil
                 mapId = nil

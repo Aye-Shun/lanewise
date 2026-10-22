@@ -98,17 +98,23 @@ struct CompositionReadout: View {
                 ForEach(enemyComp.hardCCChampions, id: \.self) { Avatar(champion: $0, size: 16) }
             }
         }
-        .task(id: (allies + enemies).map(String.init).joined(separator: ",") + mode.rawValue + (BuildTier.filter(in: mode) ?? "")) {
-            for key in allies + enemies {
-                await store.ensureChampion(key, nil, mode)
+        .task(id: (allies + enemies).map(String.init).joined(separator: ",") + mode.rawValue) {
+            // Yours is loaded with your build (and waits out hovers there).
+            for key in allies + enemies where key != champion {
+                await store.ensureChampion(key, nil, mode, sample: .other)
             }
         }
+    }
+
+    /// Your own champion follows Builds from; everyone else's is the default sample.
+    private func sample(_ key: Int) -> ChampionSample {
+        key == champion ? .mine : .other
     }
 
     private var damageTypes: [Int: DamageType] {
         var types: [Int: DamageType] = [:]
         for key in allies + enemies {
-            if let type = store.champion(key, nil, mode)?.value?.damageType { types[key] = type }
+            if let type = store.champion(key, nil, mode, sample: sample(key))?.value?.damageType { types[key] = type }
         }
         return types
     }

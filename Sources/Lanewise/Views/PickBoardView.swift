@@ -7,8 +7,6 @@ struct PickBoardSection: View {
     @Environment(MetaStore.self) private var store
     @Environment(AppSettings.self) private var settings
 
-    /// The role to browse when the queue assigns none (blind pick).
-    @State private var role: MetaPosition?
     /// The sorted candidates, recomputed when their inputs change (champ select updates every 1.5 s).
     @State private var rows: [PickCandidate] = []
     @State private var laneMetaChecked = false
@@ -35,7 +33,7 @@ struct PickBoardSection: View {
     }
 
     var body: some View {
-        let position = monitor.myPosition ?? role
+        let position = monitor.myLane
         let opponent = position.flatMap { LanePrediction.laneOpponent(monitor, store, position: $0) }
         let anchor = opponent.flatMap { PickBoard.anchorOpponent(position: $0.position, enemy: $0.champion, store: store) }
         let matchup = opponent.flatMap { enemy in anchor.flatMap { store.matchup(enemy.champion, $0, enemy.position) } }
@@ -82,8 +80,9 @@ struct PickBoardSection: View {
     @ViewBuilder private func controls(_ position: MetaPosition?) -> some View {
         if monitor.myPosition == nil {
             InsetRow {
+                // The queue assigns no role (blind pick). The choice is kept in memory, and the lane matchup follows it.
                 Text("Role").font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel)
-                Picker("Role", selection: $role) {
+                Picker("Role", selection: Binding(get: { monitor.chosenRole }, set: { monitor.chosenRole = $0 })) {
                     Text("Choose").tag(MetaPosition?.none)
                     ForEach(MetaPosition.allCases, id: \.self) { Text($0.label).tag(MetaPosition?.some($0)) }
                 }
@@ -157,7 +156,8 @@ struct PickBoardSection: View {
             switch sort {
             case .matchup: Text(enemyName.map { "vs \($0)" } ?? "Matchup").lineLimit(1).frame(width: 78, alignment: .trailing)
             case .mine: Text("Yours").frame(width: 78, alignment: .trailing)
-            case .meta, .teamFit: EmptyView()
+            case .teamFit: Text("Fit").frame(width: PickRow.rateWidth, alignment: .trailing)
+            case .meta: EmptyView()
             }
             Text("Tier").frame(width: PickRow.tierWidth, alignment: .trailing)
             Text("Win").frame(width: PickRow.rateWidth, alignment: .trailing)
@@ -184,7 +184,7 @@ struct PickBoardSection: View {
             }
         case .teamFit:
             return monitor.champSelect.contains { !$0.isLocalPlayer && $0.championId != nil }
-                ? "Damage balance, a frontline and crowd control against your teammates' picks. \(taken)\(owned)"
+                ? "Fit scores damage balance, a frontline and crowd control alongside your teammates' picks. \(taken)\(owned)"
                 : "Your teammates haven't picked yet, so there is nothing to fit around."
         case .mine:
             return "Your games on each champion (Summoner's Rift) and your mastery. \(taken)\(owned)"
@@ -211,7 +211,7 @@ private struct PickRow: View {
                     }
                 }
             }
-            .opacity(candidate.pickable ? 1 : 0.4)
+            .opacity(candidate.pickable ? 1 : 0.6)
             if !candidate.pickable {
                 Text("Not owned").font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel)
             }
@@ -224,7 +224,7 @@ private struct PickRow: View {
                 Text(Format.percent(candidate.meta?.pickRate)).font(.numeral(13, .regular))
                     .frame(width: Self.rateWidth, alignment: .trailing)
             }
-            .opacity(candidate.pickable ? 1 : 0.4)
+            .opacity(candidate.pickable ? 1 : 0.6)
         }
         .accessibilityElement(children: .combine)
     }
@@ -260,7 +260,14 @@ private struct PickRow: View {
                 }
             }
             .frame(width: 78, alignment: .trailing)
-        case .meta, .teamFit:
+        case .teamFit:
+            // The score behind the order: gaps it fills count for it, doubling up against.
+            let score = candidate.fit.score
+            Text(score == 0 ? "—" : (score > 0 ? "+" : "−") + abs(score).formatted(.number.precision(.fractionLength(0...1))))
+                .font(.numeral(13, .regular))
+                .foregroundStyle(score > 0 ? Palette.positive : score < 0 ? Palette.negative : Palette.secondaryLabel)
+                .frame(width: Self.rateWidth, alignment: .trailing)
+        case .meta:
             EmptyView()
         }
     }

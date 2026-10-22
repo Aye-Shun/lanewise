@@ -43,7 +43,7 @@ enum PickBoard {
         let allies = monitor.champSelect.filter { !$0.isLocalPlayer }.compactMap(\.championId)
         let mode = monitor.gameMode
         var types: [Int: DamageType] = [:]
-        for key in allies { if let type = store.champion(key, nil, mode)?.value?.damageType { types[key] = type } }
+        for key in allies { if let type = store.champion(key, nil, mode, sample: .other)?.value?.damageType { types[key] = type } }
         let team = TeamComposition(champions: allies, damageTypes: types)
         let games = Dictionary(grouping: history, by: \.champion)
 
