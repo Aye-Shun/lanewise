@@ -119,6 +119,7 @@ struct PostGameCard: View {
                 .init(value: compared(game.csPerMinute, summary.averageCSPerMinute, format: "%.1f"), label: "CS/min vs average"),
                 .init(value: compared(summary.damagePerMinute, summary.averageDamagePerMinute, format: "%.0f"), label: "Damage/min vs average"),
             ])
+            ChallengeProgressStrip(game: game)
         }
     }
 

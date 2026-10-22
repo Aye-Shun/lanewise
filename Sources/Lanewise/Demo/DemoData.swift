@@ -78,6 +78,16 @@ enum DemoData {
     /// Pairs that queued together; the second player's recent games mirror the first's.
     private static let duos = [(3, 4), (8, 9)]
 
+    /// The sample player's regular teammate (Insec Pending): their friend, and on their team in `duoPartnerGames` of
+    /// the sample history (offsets into `history()`, the newest game being 0). Lantern Please and Void Hunter
+    /// are back in one more game each; every other teammate is a one-off.
+    static let duoPartnerPuuid = "demo-\(specs.firstIndex { $0.name == "Insec Pending" } ?? 1)"
+    private static let duoPartnerGames: Set<Int> = [1, 3, 5, 6, 8, 11, 14, 17]
+    private static let secondGames: [Int: String] = [9: "demo-4", 15: "demo-8"]
+    private static let guestFirstNames = ["Frost", "Quiet", "Tower", "Ward", "Lane", "Pink", "Cloud", "Silent", "Rusty", "Lucky", "Brave", "Sleepy"]
+    private static let guestLastNames = ["Wolf", "Storm", "Diver", "Hunter", "Bully", "Ranger", "Sage", "Pilot", "Knight", "Fox", "Owl", "Crab"]
+    private typealias Teammate = (name: String, puuid: String)
+
     static let championPool = [266, 103, 222, 412, 64, 122, 99, 145, 89, 234, 157, 61, 86, 81, 111, 104, 238, 517, 875, 887]
 
     private static let spellIDs = [
@@ -267,14 +277,19 @@ enum DemoData {
         var rng = SeededGenerator(seed: UInt64(game.gameId))
         let minutes = game.durationSeconds / 60
         var champions = championPool.filter { $0 != game.me.championId }.shuffled(using: &rng)
-        let others = specs.enumerated().filter { $0.offset != 2 }.map { "\($0.element.name)#\($0.element.tag)" }.shuffled(using: &rng)
+        let drawn: [Teammate] = specs.enumerated().filter { $0.offset != 2 }
+            .map { (name: "\($0.element.name)#\($0.element.tag)", puuid: "demo-\($0.offset)") }.shuffled(using: &rng)
+        // The first four are the sample player's team. The newest game keeps the lineup it was first drawn with.
+        let offset = game.gameId % 100
+        let mates = offset == 0 ? Array(drawn.prefix(4)) : teammates(at: offset, drawn: drawn)
+        let others = mates + drawn.filter { other in !mates.contains { $0.puuid == other.puuid } }.prefix(5)
         let enemyTeam = game.me.teamId == 100 ? 200 : 100
         var players = [game.me]
-        for (index, name) in others.prefix(9).enumerated() {
+        for (index, other) in others.prefix(9).enumerated() {
             let team = index < 4 ? game.me.teamId : enemyTeam
             let champion = champions.removeFirst()
             players.append(HistoryPlayer(
-                id: index + 2, puuid: nil, name: name, championId: champion, teamId: team,
+                id: index + 2, puuid: other.puuid, name: other.name, championId: champion, teamId: team,
                 win: team == game.me.teamId ? game.me.win : !game.me.win,
                 kills: Int.random(in: 0...12, using: &rng), deaths: Int.random(in: 1...9, using: &rng),
                 assists: Int.random(in: 1...15, using: &rng), cs: Int.random(in: 2...9, using: &rng) * minutes + 10,
@@ -285,6 +300,20 @@ enum DemoData {
             ))
         }
         return GameDetail(players: players)
+    }
+
+    /// The four teammates of the sample player's game `offset` in `history()`: the duo partner in his games, the player
+    /// who comes back in a second game, and one-off teammates (each with a puuid and name of their own) for the rest.
+    private static func teammates(at offset: Int, drawn: [Teammate]) -> [Teammate] {
+        var team: [Teammate] = []
+        for puuid in [duoPartnerGames.contains(offset) ? duoPartnerPuuid : nil, secondGames[offset]].compactMap({ $0 }) {
+            if let player = drawn.first(where: { $0.puuid == puuid }) { team.append(player) }
+        }
+        while team.count < 4 {
+            let number = offset * 4 + team.count
+            team.append((name: "\(guestFirstNames[number % 12]) \(guestLastNames[number / 12 % 12])#\(1000 + number)", puuid: "demo-guest-\(number)"))
+        }
+        return team
     }
 
     private static func spell(_ name: String) -> LiveSpell {

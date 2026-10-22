@@ -4,11 +4,11 @@ import SwiftUI
 /// Renders screens with demo data to PNG files without showing any window, for checking the
 /// UI without a running game: `Lanewise --snapshot out.png --scene draft`.
 ///
-/// Scenes: overview, history, history-detail, lookup, lookup-opgg, pool, draft, pickboard, players,
-/// players-inspector, plan, plan-loading, scoreboard, settings, settings-general, overlays,
-/// overlays-aram, loading, loading-aram.
+/// Scenes: overview, history, history-detail, lookup, lookup-opgg, pool, progress, draft, pickboard, situational,
+/// probuilds, players, players-inspector, plan, plan-loading, scoreboard, settings, settings-general, overlays,
+/// overlays-aram, loading, loading-aram, menubar, tilt.
 /// Diagnostics (they print instead of rendering): timer-test, tab-stress, window-sizing, objective-test,
-/// decode-test, mode-test.
+/// decode-test, mode-test, session-test, discord-test.
 /// Add `--appearance light` to render the light appearance, and `--sort meta|matchup|teamFit|mine` to
 /// pick the pick board's order in `pickboard`. Scenes never write settings.
 @MainActor
@@ -69,6 +69,14 @@ enum SnapshotRunner {
             monitor.enterDemo(Self.stage(scene), mode: Self.mode(scene))
             if scene == "decode-test" {
                 Self.decodeTest()
+                return
+            }
+            if scene == "session-test" {
+                Self.sessionTest()
+                return
+            }
+            if scene == "discord-test" {
+                await DiscordDiagnostics.run()
                 return
             }
 
@@ -137,6 +145,8 @@ enum SnapshotRunner {
             await SnapshotHooks.prepareLanes(scene)
             await SnapshotHooks.prepareHUD(scene)
             await SnapshotHooks.prepareHistory(scene)
+            await SnapshotHooks.prepareProgress(scene)
+            await SnapshotHooks.prepareMenuBar(scene)
 
             if scene == "objective-test" {
                 await ObjectiveDiagnostics.run()
@@ -194,6 +204,7 @@ enum SnapshotRunner {
 
             let view: AnyView
             var size = CGSize(width: 1280, height: 860)
+            var natural = false
             let navigation = Navigation.shared
             switch scene {
             case "overview": navigation.selection = .overview
@@ -231,6 +242,9 @@ enum SnapshotRunner {
             case "champselect", "draft":
                 navigation.selection = .draft
                 size.height = 1200
+            case "situational":
+                navigation.selection = .draft
+                size.height = 2600
             case "pickboard":
                 navigation.selection = .draft
                 size.height = 2200
@@ -238,6 +252,9 @@ enum SnapshotRunner {
                 navigation.selection = .plan
                 size.height = 1000
             case "pool": navigation.selection = .pool
+            case "progress":
+                navigation.selection = .progress
+                size = CGSize(width: 1100, height: 1400)
             case "scoreboard": navigation.selection = .scoreboard
             case "players-inspector":
                 navigation.selection = .players
@@ -253,17 +270,29 @@ enum SnapshotRunner {
                 size = CGSize(width: 520, height: 1500)
             case "settings-general":
                 view = AnyView(GeneralSettings().frame(width: 520))
-                size = CGSize(width: 520, height: 1500)
+                size = CGSize(width: 520, height: 1860)
             case "overlays", "overlays-aram", "loading", "loading-aram":
                 // (The preview shows everything a held Tab would, so this only makes it explicit.)
                 if scene == "overlays-aram" { OverlayManager.shared.debugTabOverride = true }
                 view = AnyView(OverlayGallery())
                 size = CGSize(width: 700, height: 640)
+            case "probuilds":
+                // As tall as its rows need, so the track can add rows without editing the runner.
+                view = AnyView(ProBuildsSection().padding(20).frame(width: 900).fixedSize(horizontal: false, vertical: true).background(Palette.canvas))
+                natural = true
+            case "menubar":
+                // The menu's content on a plain background, at the size it asks for.
+                view = AnyView(VStack(alignment: .leading, spacing: 6) { MenuBarContent() }.padding(12).fixedSize())
+                natural = true
+            case "tilt":
+                view = AnyView(TiltReminderPreview().padding(20).frame(width: 480, alignment: .topLeading).fixedSize(horizontal: false, vertical: true).background(Palette.canvas))
+                natural = true
             default:
                 view = AnyView(RootView())
             }
 
             let host = NSHostingView(rootView: view.withAppEnvironment())
+            if natural { size = host.fittingSize }
             host.frame = CGRect(origin: .zero, size: size)
             let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: appearance == "light" ? .aqua : .darkAqua)
@@ -288,7 +317,7 @@ extension SnapshotRunner.Delegate {
     /// Which part of a game a scene shows.
     static func stage(_ scene: String) -> GameMonitor.DemoStage {
         switch scene {
-        case "champselect", "draft", "pickboard": .champSelect
+        case "champselect", "draft", "pickboard", "situational", "probuilds": .champSelect
         case "loading", "plan-loading", "loading-aram": .loadingScreen
         default: .inGame
         }
@@ -306,6 +335,93 @@ extension SnapshotRunner.Delegate {
             let mode = GameMode(mapId: map, queueId: queue)
             print("queue \(queue) (map \(map)): \(mode.rawValue), metaMode \(mode.metaMode ?? "nil"), position \(mode.metaPositionArgument(.mid)), isRift \(mode.isRift), isAram \(mode.isAram), hasAugments \(mode.hasAugments)")
         }
+    }
+
+    /// Diagnostic: the preview's sample day in `SessionStore`, how it records, dedupes and saves (on a scratch store with its
+    /// own file), and the sample duo partner. A preview must leave the real `session.json` alone.
+    @MainActor
+    static func sessionTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let realFile = SessionStore.defaultFileURL
+        let realBefore = realFile.flatMap { try? Data(contentsOf: $0) }
+
+        // The preview's sample day.
+        let shared = SessionStore.shared
+        let summary = shared.todaySummary
+        let results = shared.today.map { $0.win ? "W" : "L" }.joined()
+        check("sample day", shared.isDemo && summary.wins == 2 && summary.losses == 3 && summary.lp == -18 && summary.streak == -3 && results == "LLLWW",
+              "\(summary.wins)W \(summary.losses)L, LP \(summary.lp.map(String.init) ?? "nil"), streak \(summary.streak), newest first \(results)")
+        let older = shared.games.count - shared.today.count
+        let oldest = shared.games.last.map { Int(Date().timeIntervalSince($0.endedAt) / 86400) } ?? 0
+        check("sample history", older == 20 && (20...22).contains(oldest), "\(older) older games, the oldest \(oldest) days ago")
+
+        // Recording, on a scratch store with its own file and no tilt reminder.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("lanewise-session-test-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = SessionStore(fileURL: file, announcesGames: false)
+        let now = Date()
+        func game(_ id: Int, ago: TimeInterval = 15, win: Bool = true, lp: Int? = nil, remake: Bool = false) -> SessionStore.Game {
+            SessionStore.Game(id: id, endedAt: now.addingTimeInterval(-ago), championId: 103, queueId: 420, win: win, remake: remake, lpDelta: lp,
+                              kills: 5, deaths: 2, assists: 7, cs: 180, durationSec: 1800, visionScore: 20, damage: 18000)
+        }
+        check("starts empty", store.games.isEmpty && store.todaySummary.streak == 0 && store.todaySummary.lp == nil, "\(store.games.count) games")
+        store.record(game(1, win: false))
+        store.record(game(1, win: false))
+        check("record dedupes", store.games.count == 1 && store.games[0].lpDelta == nil, "\(store.games.count) game after recording game 1 twice, LP \(store.games[0].lpDelta.map(String.init) ?? "nil")")
+        store.record(game(1, win: false, lp: -17))
+        check("record replaces nil LP", store.games.count == 1 && store.games[0].lpDelta == -17, "LP \(store.games[0].lpDelta.map(String.init) ?? "nil") after a later record with LP")
+        store.record(game(1, win: false, lp: -30))
+        check("record keeps the first LP", store.games[0].lpDelta == -17, "LP \(store.games[0].lpDelta.map(String.init) ?? "nil") after another record with a different LP")
+        store.record(game(2, ago: 10, win: false))
+        store.record(game(3, ago: 5, remake: true))
+        store.record(game(4, ago: Date().timeIntervalSince(store.dayStart) + 3600, win: true, lp: 20))  // before today began
+        check("order and today", store.games.map(\.id) == [3, 2, 1, 4] && store.today.map(\.id) == [2, 1],
+              "all \(store.games.map(\.id)), today \(store.today.map(\.id)) (the remake and yesterday's game are left out)")
+        let day = store.todaySummary
+        check("today's summary", day.wins == 0 && day.losses == 2 && day.lp == -17 && day.streak == -2,
+              "\(day.wins)W \(day.losses)L, LP \(day.lp.map(String.init) ?? "nil") (the unknown LP is left out), streak \(day.streak)")
+        let reloaded = SessionStore(fileURL: file, announcesGames: false)
+        check("saved to disk", reloaded.games.map(\.id) == store.games.map(\.id) && reloaded.games.first?.championId == 103,
+              "\(reloaded.games.count) games read back from the file")
+        let fileBefore = try? Data(contentsOf: file)
+        store.loadDemo()
+        store.record(game(99))
+        let inDemo = store.games.count
+        store.clearDemo()
+        check("previews never persist", store.games.map(\.id) == [3, 2, 1, 4] && inDemo == 25 && (try? Data(contentsOf: file)) == fileBefore,
+              "\(inDemo) sample games in the preview, the recording was ignored, \(store.games.count) real games back afterwards and the file untouched")
+        for id in 100..<400 { store.record(game(id, ago: Double(id) * 60)) }
+        check("capped", store.games.count == SessionStore.maxGames && store.games.first?.id == 3, "\(store.games.count) games kept of \(4 + 300) recorded, the newest first")
+
+        // Today starts at 5 AM.
+        let calendar = Calendar.current
+        func start(hour: Int) -> String {
+            let moment = calendar.date(from: DateComponents(year: 2026, month: 3, day: 10, hour: hour, minute: 30))!
+            let began = SessionStore.dayStart(at: moment)
+            let parts = calendar.dateComponents([.day, .hour, .minute], from: began)
+            return "\(parts.day ?? 0) \(parts.hour ?? 0):\(parts.minute ?? 0)"
+        }
+        check("day start", start(hour: 3) == "9 5:0" && start(hour: 5) == "10 5:0" && start(hour: 23) == "10 5:0", "3:30 AM on the 10th counts from the 9th at \(start(hour: 3)), 5:30 AM and 11:30 PM from the 10th at \(start(hour: 5))")
+
+        // The sample duo partner: a friend, and on the sample player's team in some of the sample games.
+        let friends = AccountStore.shared.friends ?? []
+        var together = (games: 0, wins: 0)
+        var teammates: [String: Int] = [:]
+        for game in DemoData.history() {
+            let mates = DemoData.gameDetail(for: game).players.filter { $0.teamId == game.me.teamId && $0.puuid != game.me.puuid }
+            for mate in mates { teammates[mate.puuid ?? "-", default: 0] += 1 }
+            if mates.contains(where: { $0.puuid == DemoData.duoPartnerPuuid }) {
+                together.games += 1
+                if game.me.win { together.wins += 1 }
+            }
+        }
+        let others = teammates.filter { $0.key != DemoData.duoPartnerPuuid }.values
+        let repeats = others.filter { $0 >= 2 }.count
+        check("sample duo partner", friends == [DemoData.duoPartnerPuuid] && together.games == 8 && repeats >= 2,
+              "friends \(friends.sorted()); \(DemoData.duoPartnerPuuid) on the sample player's team in \(together.games) of \(DemoData.history().count) games (\(together.wins) wins); \(repeats) other teammates in two games or more, \(others.filter { $0 == 1 }.count) in one")
+
+        let realAfter = realFile.flatMap { try? Data(contentsOf: $0) }
+        check("real session.json", realBefore == realAfter, realBefore == nil && realAfter == nil ? "none exists, and the preview didn't create one" : "unchanged by the preview")
     }
 
     /// Diagnostic: the sample payloads in `Fixtures` decode, and the preview's event log is filled.
@@ -395,6 +511,20 @@ extension SnapshotRunner.Delegate {
                   "top \(lanes[.top]?.count ?? 0), mid \(mid.count), Ahri tier \(mid.first?.tier ?? 0) role rate \(mid.first?.roleRate ?? 0), rip champions \(mid.filter(\.isRip).count)")
         } else {
             check("lane meta", false, "did not decode")
+        }
+        // The champion analysis now asks for `data.last_items`, which reads as `ChampionMeta.lateItems`.
+        let snake = JSONDecoder()
+        snake.keyDecodingStrategy = .convertFromSnakeCase
+        if let data = try? OPGGClient.payload(text: Fixtures.analysisLateItems),
+           let analysis = try? snake.decode(OPResponse.self, from: data).data {
+            let meta = ChampionMeta(analysis)
+            let late = meta.lateItems
+            check("late items", late.map(\.items) == [[3118], [4645], [3100]] && late.first?.play == 8332 && late.first?.win == 4277
+                    && meta.core?.items == [3118, 4645, 3157] && meta.fourth.count == 3,
+                  "\(late.count) late items: " + late.map { "\($0.items.first ?? 0) in \($0.play ?? 0) games (\(Format.percent($0.winRate)) win)" }.joined(separator: ", ")
+                    + "; core and fourth items still read: \(meta.core?.items.count ?? 0) and \(meta.fourth.count)")
+        } else {
+            check("late items", false, "did not decode")
         }
 
         // Build tiers: which group of ranks each rank reads, and what is tried when that has too few games.

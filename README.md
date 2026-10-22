@@ -6,8 +6,9 @@ A lightweight, native macOS companion and in-game overlay for League of Legends.
 
 Lanewise sets up your runes, item build and summoner spells when you lock in, helps you pick and scout
 your lane, times enemy summoner spells and objectives, tracks your CS per minute, gold lead and next item
-during the game, and shows your match history with a grade and a timeline for every game. It uses the
-League client already running on your Mac plus public build data. No account, no API key, no Overwolf.
+during the game, and shows your match history with a grade and a timeline for every game, plus how today's
+session and your progress are going. It uses the League client already running on your Mac plus public
+build data. No account, no API key, no Overwolf.
 
 Lanewise was called Recall before version 1.1. If you're upgrading, your settings carry over: quit Recall,
 delete it, and remove it from System Settings → General → Login Items.
@@ -65,6 +66,12 @@ you also get ban suggestions and each enemy's likely role and spells, plus:
   *Builds from*: *My rank*, *Emerald and above* or *All ranks*), and widen to Emerald and above and then
   all ranks, saying so, when there are too few games. Ranked Flex uses Flex data; ARAM and other modes
   always use all ranks.
+- **Situational items:** when the enemy team stacks healing, shields, tanks or one damage type, the late
+  items from your champion's common builds that answer it, with the reason ("3 healers: anti-heal"). A few
+  options, never a must-buy, and on Draft and Game Plan only, never on the in-game HUD.
+- **Pro and top-player builds:** recent games by top Master+ players on your champion (the region is a
+  setting, KR by default) with their result, KDA, keystone and items. *Use these runes and items* copies
+  them to the client, and only when you click it. Loaded when you open the section.
 
 ### Queue
 
@@ -115,6 +122,16 @@ like, as a notification.
   the item-gold lead over the game. Press ⌃⇧B during a game to bookmark a moment. Timelines are kept on
   this Mac for your last 50 games and can be turned off.
 
+### Between games
+
+- **Session:** today's wins, losses, LP change and streak at the top of the menu bar menu, with your last
+  five results. Today starts at 5 AM. Each game is added when its summary is ready.
+- **Break reminder:** after 2 to 5 losses in a row (3 by default) a notification between games suggests a
+  short break. It comes once per losing streak and never during a game.
+- **Discord status:** optionally shows your champion, mode and game time as Discord Rich Presence, through
+  the Discord app on this Mac. It never shows your rank, your Riot ID or other players, and it's off unless
+  you turn it on.
+
 ### Main window
 
 | | |
@@ -129,6 +146,15 @@ like, as a notification.
 
 **Champion Pool** shows your champions by role from your recent games and mastery, which of them are
 strong this patch, and which drag your results down. It loads your older games only when you open it.
+
+**Progress** (⌘9) shows how you're trending:
+
+- **Win-rate calendar and skill radar:** the last weeks day by day, and how you fight, farm and keep vision
+  over your last 20 games.
+- **Duo partners:** your win rate and stats with each friend you queue with, and with anyone you've played
+  with more than once. It reads the details of your recent games while the screen is open.
+- **Challenges:** one goal at a time over your next 5 games, such as fewer deaths or more CS per minute,
+  done when you hit it in 3. Your last game's progress also shows under its summary in Match History.
 
 Screenshots use Lanewise's sample players with live build data from OP.GG.
 
@@ -149,7 +175,7 @@ and ARAM Mayhem) to try every screen and the overlay without a game.
 | Hold Tab | Show Gold Diff, Next Item and the Lanes tile |
 | ⌃⇧O | Overlay on or off |
 | ⌃⇧M | Arrange (drag) the overlay tiles |
-| ⌘1 – ⌘8 | Overview, Match History, Player Lookup, Draft, Players, Game Plan, Scoreboard, Champion Pool |
+| ⌘1 – ⌘9 | Overview, Match History, Player Lookup, Draft, Players, Game Plan, Scoreboard, Champion Pool, Progress |
 | ⌘, | Settings |
 | ⌃⇧B | Bookmark a moment on the game's timeline (only works during a game) |
 | ⌃⇧D | Mark a Dragon kill you saw (only works during a game) |
@@ -162,22 +188,26 @@ afterwards. You can turn them off in Settings → Overlay → *Objectives*.
 
 | Source | Used for |
 |---|---|
-| League client local API (127.0.0.1) | Your account, rank, region, owned champions, champ select, the game's players, match history, mastery and player lookups. Found through the client's lockfile, or its process arguments if League is installed outside /Applications. No API key. |
+| League client local API (127.0.0.1) | Your account, rank, region, owned champions, friends (only to recognize duo partners in your own games), champ select, the game's players, match history, mastery and player lookups. Found through the client's lockfile, or its process arguments if League is installed outside /Applications. No API key. |
 | Live Client Data API (127.0.0.1:2999) | Riot's official in-game API: the clock, scores, items, summoner spells, runes and the event feed (kills, Dragon, Baron, towers, inhibitors). |
-| [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta and ARAM Mayhem augments. Champion names, roles, the game mode and your rank tier are sent. Your Riot ID and region are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours. |
+| [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta, ARAM Mayhem augments and top players' recent builds. Champion names, roles, the game mode and your rank tier are sent, and for pro builds the region you pick in Settings. Your Riot ID and region are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours. |
 | [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | Champion, item, rune and summoner spell data and icons. |
 | [CommunityDragon](https://communitydragon.org) | Icons for rune stat shards, which Data Dragon doesn't include. |
+| Discord app (local socket on this Mac) | Rich Presence, only if you turn on Discord status: your champion, mode and game time, sent to the Discord app running on this Mac and nowhere else. |
 
 **What Lanewise changes in the client**, each only when its setting is on: its own "Lanewise: *champion*"
 rune page and item set, and your summoner spells, when you lock in (or the rune page when you click
-*Apply to Client*); and accepting a match when auto-accept is on. It never sends your client
+*Apply to Client*, or a pro build's runes and items when you click *Use these runes and items*); and accepting
+a match when auto-accept is on. It never sends your client
 credentials anywhere, and there are no accounts or analytics. Game timelines (your last 50 games) are
-stored on this Mac, in `~/Library/Application Support/Lanewise/Timelines`.
+stored on this Mac, in `~/Library/Application Support/Lanewise/Timelines`, and your recent results (the
+newest 300 games, for the session and Progress) in `~/Library/Application Support/Lanewise/session.json`.
 
 **Lightweight:** with League in /Applications, finding the client is just a file check; polling
 slows to every 3–4 seconds outside ready checks, champ select and games; the Tab-key check and the
 in-game hotkeys run only during games; objective timers and game events ride on the existing in-game
-poll; overlay windows are released after each game; and build data is cached on disk.
+poll; the session, break reminder and Discord status update when a game ends or the game phase changes,
+with no polling of their own; overlay windows are released after each game; and build data is cached on disk.
 
 ## Build from source
 
@@ -201,16 +231,17 @@ swift run Lanewise --demo                                # launch straight into 
 swift run Lanewise --snapshot /tmp/draft.png --scene draft --appearance light
 ```
 
-Snapshot scenes: `overview`, `history`, `history-detail`, `lookup`, `lookup-opgg`, `pool`, `draft`,
-`pickboard`, `players`, `players-inspector`, `plan`, `plan-loading`, `scoreboard`, `settings`,
-`settings-general`, `overlays`, `overlays-aram`, `loading`, `loading-aram`. These render offscreen,
-without opening any windows. `--sort meta|matchup|teamFit|mine` picks
-the pick board's order in `pickboard`.
+Snapshot scenes: `overview`, `history`, `history-detail`, `lookup`, `lookup-opgg`, `pool`, `progress`,
+`draft`, `pickboard`, `situational`, `probuilds`, `players`, `players-inspector`, `plan`, `plan-loading`,
+`scoreboard`, `settings`, `settings-general`, `overlays`, `overlays-aram`, `loading`, `loading-aram`,
+`menubar`, `tilt`. These render offscreen, without opening any windows. `--sort meta|matchup|teamFit|mine`
+picks the pick board's order in `pickboard`.
 
 Diagnostic scenes print checks instead of rendering: `window-sizing`, `tab-stress` (overlay sizing),
 `timer-test` (spell timers), `objective-test` (objective timers), `decode-test` (the Live Client,
-matchup, augment and lane meta payloads decode, and the preview's event log) and `mode-test` (which
-queue is which game mode).
+analysis, matchup, augment and lane meta payloads decode, and the preview's event log), `mode-test` (which
+queue is which game mode), `session-test` (the session store: recording, saving and the sample day) and
+`discord-test` (the Rich Presence payloads for each preview phase, without connecting).
 
 ```
 Sources/Lanewise/
@@ -220,9 +251,11 @@ Sources/Lanewise/
   Data/         Data Dragon static data, image cache
   Meta/         OP.GG client, popular data, game modes, team composition,
                 build progress, spell timers, farm benchmark
+  MenuBar/      today's session, break reminder, Discord status
   Model/        player profiles, stats, tags, premades, match history
   Services/     GameMonitor (polling and state), profile loader, account data, match history,
-                player lookup, post-game summary, game timelines, notifications and login item
+                player lookup, post-game summary, session history, game timelines, notifications
+                and login item
   Overlay/      overlay windows, hotkeys, HUD and Lanes tiles
   Views/        main window screens and design system
   Demo/         preview data

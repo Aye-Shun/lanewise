@@ -162,6 +162,11 @@ struct LCUOwnedChampion: Decodable {
     }
 }
 
+/// `/lol-chat/v1/friends` (`LolChatFriendResource`; only the account id is read).
+struct LCUFriend: Decodable {
+    var puuid: String?
+}
+
 /// `/riotclient/region-locale`.
 struct LCURegionLocale: Decodable {
     var region: String?

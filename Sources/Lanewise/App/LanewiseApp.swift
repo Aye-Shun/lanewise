@@ -112,6 +112,7 @@ struct MenuBarContent: View {
 
     var body: some View {
         @Bindable var settings = settings
+        SessionSummaryMenuSection()
         Text(monitor.statusText)
         Text(monitor.phase.label)
         Divider()

@@ -50,6 +50,7 @@ final class MetaStore {
         "data.fourth_items[].{ids[],play,win,pick_rate}",
         "data.fifth_items[].{ids[],play,win,pick_rate}",
         "data.sixth_items[].{ids[],play,win,pick_rate}",
+        "data.last_items[].{ids[],play,win,pick_rate}",
         "data.summoner_spells.{ids[],play,win,pick_rate}",
         "data.skills.{order[],pick_rate}",
         "data.skill_masteries.{ids[],pick_rate}",

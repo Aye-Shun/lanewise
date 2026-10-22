@@ -9,6 +9,7 @@ struct GamePlanView: View {
         let hasLive = monitor.live != nil
         DetailPage(maxWidth: nil) {
             MatchupCardSection(context: .gamePlan)
+            SituationalItemsSection(context: .gamePlan)
             HStack(alignment: .top, spacing: 20) {
                 VStack(spacing: 20) {
                     if hasLive && mode.showsCooldowns { section(.cooldowns) }

@@ -99,4 +99,22 @@ enum Fixtures {
 
     LolListLaneMetaChampions(Data(Positions([Top("Darius",false,30112,0.5,0.06,0.91,0.1,2,12,10)],[Mid("Ahri",false,43409,0.51,0.09,0.95,0.03,1,1,1),Mid("Yasuo",false,43048,0.49,0.09,0.6,0.23,1,11,6),Mid("Zed",true,37608,0.49,0.08,0.69,0.24,4,15,14)])))
     """#
+
+    /// `lol_get_champion_analysis` for Ahri mid in class notation (ranked, default tier, fetched 2026-10-21) with
+    /// `data.last_items` requested: the three most-built late items, one item per entry.
+    static let analysisLateItems = #"""
+    class LolGetChampionAnalysis: data
+    class Data: summary,damage_type,weak_counters,core_items,boots,starter_items,last_items,fourth_items,fifth_items,sixth_items,summoner_spells,runes,skills,skill_masteries
+    class Summary: average_stats,positions
+    class AverageStats: play,win_rate,pick_rate,ban_rate,kda,tier,rank
+    class Position: counters
+    class Counter: champion_id,champion_name,play,win
+    class WeakCounter: champion_id,champion_name,play,my_win_rate,counter_win_rate
+    class CoreItems: ids,play,win,pick_rate
+    class Runes: id,primary_page_id,primary_rune_ids,secondary_page_id,secondary_rune_ids,stat_mod_ids,play,win,pick_rate
+    class Skills: order,pick_rate
+    class SkillMasteries: ids,pick_rate
+
+    LolGetChampionAnalysis(Data(Summary(AverageStats(13889,0.51,0.1,0.03,2.54,1,8),[Position([Counter(10,"Kayle",42,14),Counter(69,"Cassiopeia",64,27),Counter(136,"Aurelion Sol",74,33)])]),"AP",[WeakCounter(55,"Katarina",355,0.45,0.55),WeakCounter(99,"Lux",215,0.46,0.54),WeakCounter(166,"Akshan",146,0.46,0.54)],CoreItems([3118,4645,3157],971,502,0.13),CoreItems([3020],7253,3743,0.58),CoreItems([1056,2003,2003],12729,6517,0.99),[CoreItems([3118],8332,4277,0.66),CoreItems([4645],5927,3095,0.47),CoreItems([3100],4060,2230,0.32)],[CoreItems([3089],950,540,0.32),CoreItems([3157],739,446,0.25),CoreItems([3135],247,138,0.08)],[CoreItems([3089],148,96,0.2),CoreItems([3135],126,64,0.17),CoreItems([3157],116,64,0.16)],[CoreItems([3102],3,1,0.21),CoreItems([4629],3,2,0.21),CoreItems([3100],2,2,0.14)],CoreItems([4,14],8890,4576,0.69),Runes(8112,8100,[8112,8139,8140,8106],8200,[8210,8226],[5005,5008,5001],6015,3050,0.47),Skills(["W","Q","E","Q","Q","R","Q","W","Q","W","R","W","W","E","E"],0.58),SkillMasteries(["Q","W","E"],0.92)))
+    """#
 }

@@ -26,7 +26,9 @@ struct DraftView: View {
                 RunesSection(champion: champion, load: load)
                 SpellsAndSkillsSection(load: load)
                 CommonBuildSection(load: load, mode: mode)
+                SituationalItemsSection(context: .draft)
             }
+            ProBuildsSection()
 
             PlayerTable(title: "Your team", side: nil, slots: monitor.champSelect, isMine: false, premades: premades)
             if monitor.champSelect.contains(where: \.isHidden) {

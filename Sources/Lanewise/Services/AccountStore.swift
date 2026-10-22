@@ -3,8 +3,9 @@ import Observation
 
 /// What the League client knows about the signed-in account that features outside the lobby need:
 /// rank (to pick the build tier), champion mastery and ownership (to dim picks you can't play) and
-/// the region (for Player Lookup without the client). Fetched on connect, and again on entering
-/// champ select if it's gone stale; never polled.
+/// the region (for Player Lookup without the client), and who's on the friends list (to spot duo partners).
+/// Fetched on connect, and again on entering champ select if it's gone stale (the friends list on connect
+/// only); never polled.
 @Observable @MainActor
 final class AccountStore {
     static let shared = AccountStore()
@@ -18,12 +19,15 @@ final class AccountStore {
     private(set) var freeToPlay: Set<Int> = []
     /// OP.GG region code of this account ("NA", "EUW").
     private(set) var region: String?
+    /// PUUIDs of the account's friends, read once on connect. nil until reported, or when the list came back empty
+    /// (the chat service may not be up yet), so "no friends known" and "not loaded" read the same.
+    private(set) var friends: Set<String>?
 
     /// The rank builds are tuned to: Solo/Duo, else Flex.
     var buildRank: RankInfo? { soloRank?.isRanked == true ? soloRank : flexRank }
 
     enum Part: Hashable {
-        case rank, mastery, owned, region
+        case rank, mastery, owned, region, friends
     }
 
     @ObservationIgnored private var loadedAt: [Part: Date] = [:]
@@ -40,6 +44,7 @@ final class AccountStore {
             if due.contains(.mastery) { group.addTask { await self.loadMastery(client: client, me: me, puuid: puuid) } }
             if due.contains(.owned) { group.addTask { await self.loadOwned(client: client) } }
             if due.contains(.region) { group.addTask { await self.loadRegion(client: client) } }
+            if due.contains(.friends) { group.addTask { await self.loadFriends(client: client) } }
         }
     }
 
@@ -58,6 +63,7 @@ final class AccountStore {
         freeToPlay = DemoData.freeRotation
         owned = DemoData.ownedChampions.union(DemoData.freeRotation)
         region = DemoData.accountRegion
+        friends = [DemoData.duoPartnerPuuid]
     }
 
     func clear() {
@@ -67,6 +73,7 @@ final class AccountStore {
         owned = nil
         freeToPlay = []
         region = nil
+        friends = nil
         loadedAt = [:]
     }
 
@@ -99,6 +106,16 @@ final class AccountStore {
         owned = Set(all.filter {
             $0.ownership?.owned == true || $0.ownership?.rental?.rented == true || $0.freeToPlay == true
         }.compactMap(\.id))
+    }
+
+    private func loadFriends(client: LCUClient) async {
+        guard let list = await client.fetch("/lol-chat/v1/friends", as: [Lossy<LCUFriend>].self) else {
+            friends = nil  // never keep a previous account's list
+            loadedAt[.friends] = nil
+            return
+        }
+        let ids = Set(list.compactMap { $0.value?.puuid }.filter { !$0.isEmpty })
+        friends = ids.isEmpty ? nil : ids
     }
 
     private func loadRegion(client: LCUClient) async {

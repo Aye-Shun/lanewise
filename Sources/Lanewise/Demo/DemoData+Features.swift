@@ -1,7 +1,7 @@
 import Foundation
 
 // Sample data for the 1.2 features: runes and events on the live game, bans and owned champions
-// in champ select, game timelines, and an ARAM Mayhem lobby.
+// in champ select, game timelines, an ARAM Mayhem lobby, and the session.
 extension DemoData {
     // MARK: - Live game
 
@@ -83,6 +83,51 @@ extension DemoData {
                                gameData: .init(gameMode: "ARAM", gameTime: base.live.gameData?.gameTime),
                                events: eventList(events))
         )
+    }
+
+    // MARK: - Session
+
+    /// The sample session, newest first: today's five games (two wins, then three losses: 18 LP down and a
+    /// three-game losing streak, so the break reminder has something to show), and twenty older ones over the
+    /// last three weeks. Today's games are spread over the time since 5 AM, so they count as today at any hour.
+    static func sessionGames(now: Date = Date()) -> [SessionStore.Game] {
+        let dayStart = SessionStore.dayStart(at: now)
+        let window = now.timeIntervalSince(dayStart)
+        // Champion, win, LP, kills/deaths/assists, CS, minutes, and how far back in today's window it ended.
+        let today: [(champion: Int, win: Bool, lp: Int, kda: (Int, Int, Int), cs: Int, minutes: Int, back: Double)] = [
+            (103, false, -18, (3, 8, 5), 171, 27, 0.05),
+            (103, false, -20, (2, 7, 4), 188, 31, 0.22),
+            (238, false, -19, (6, 9, 3), 204, 33, 0.40),
+            (103, true, 19, (9, 3, 8), 236, 29, 0.58),
+            (157, true, 20, (11, 4, 6), 219, 26, 0.76),
+        ]
+        var games = today.enumerated().map { index, game in
+            SessionStore.Game(
+                id: 7_100_000 + index, endedAt: now.addingTimeInterval(-window * game.back), championId: game.champion, queueId: 420,
+                win: game.win, remake: false, lpDelta: game.lp, kills: game.kda.0, deaths: game.kda.1, assists: game.kda.2,
+                cs: game.cs, durationSec: game.minutes * 60, visionScore: 18 + index * 3, damage: game.minutes * 640
+            )
+        }
+
+        var rng = SeededGenerator(seed: 21)
+        // Days before today, hours into that day, and the queue (LP is only known for ranked).
+        let daysBack = [1, 1, 2, 3, 4, 4, 5, 7, 8, 9, 10, 12, 13, 14, 14, 16, 17, 19, 20, 21]
+        let queues = [420, 420, 450, 420, 440, 420, 400, 420, 420, 450, 420, 420, 440, 420, 420, 400, 420, 450, 420, 420]
+        for (index, day) in daysBack.enumerated() {
+            let win = Double.random(in: 0..<1, using: &rng) < 0.55
+            let ranked = queues[index] == 420 || queues[index] == 440
+            let minutes = Int.random(in: 22...36, using: &rng)
+            let hour = Double(Int.random(in: 3...22, using: &rng))
+            games.append(SessionStore.Game(
+                id: 7_100_100 + index, endedAt: dayStart.addingTimeInterval(-Double(day) * 86400 + hour * 3600),
+                championId: championPool.randomElement(using: &rng) ?? 103, queueId: queues[index], win: win, remake: false,
+                lpDelta: ranked ? (win ? Int.random(in: 17...23, using: &rng) : -Int.random(in: 15...21, using: &rng)) : nil,
+                kills: Int.random(in: 1...12, using: &rng), deaths: Int.random(in: 1...9, using: &rng),
+                assists: Int.random(in: 2...14, using: &rng), cs: minutes * Int.random(in: 4...9, using: &rng),
+                durationSec: minutes * 60, visionScore: Int.random(in: 8...40, using: &rng), damage: minutes * Int.random(in: 400...900, using: &rng)
+            ))
+        }
+        return games.sorted { $0.endedAt > $1.endedAt }
     }
 
     // MARK: - History

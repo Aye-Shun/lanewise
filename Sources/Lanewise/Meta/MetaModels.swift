@@ -131,6 +131,7 @@ struct OPAnalysisData: Decodable {
     var fourthItems: OneOrMany<OPItemSet>?
     var fifthItems: OneOrMany<OPItemSet>?
     var sixthItems: OneOrMany<OPItemSet>?
+    var lastItems: OneOrMany<OPItemSet>?
     var summonerSpells: OneOrMany<OPSpellSet>?
     var skills: OneOrMany<OPSkills>?
     var skillMasteries: OneOrMany<OPSkillMasteries>?
@@ -227,6 +228,8 @@ struct ChampionMeta {
     var fourth: [OPItemSet] = []
     var fifth: [OPItemSet] = []
     var sixth: [OPItemSet] = []
+    /// The items players finish games with, most built first (`data.last_items`, one item per entry).
+    var lateItems: [OPItemSet] = []
     var spells: OPSpellSet?
     var skillOrder: [String] = []
     var skillMaxOrder: [String] = []
@@ -269,6 +272,7 @@ struct ChampionMeta {
         fourth = data.fourthItems?.values ?? []
         fifth = data.fifthItems?.values ?? []
         sixth = data.sixthItems?.values ?? []
+        lateItems = data.lastItems?.values ?? []
         spells = data.summonerSpells?.values.first
         skillOrder = data.skills?.values.first?.order ?? []
         skillMaxOrder = data.skillMasteries?.values.first?.ids ?? []

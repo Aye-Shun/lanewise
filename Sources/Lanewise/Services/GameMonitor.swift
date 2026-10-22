@@ -291,6 +291,7 @@ final class GameMonitor {
         CooldownTracker.shared.resetIfNewGame(gameId)
         PostGameTracker.shared.summary = DemoData.postGameSummary()
         AccountStore.shared.loadDemo()
+        SessionStore.shared.loadDemo()
         switch stage {
         case .champSelect:
             lobby = nil
@@ -338,6 +339,7 @@ final class GameMonitor {
         bannedChampions = []
         setPhase(.idle)
         AccountStore.shared.clear()
+        SessionStore.shared.clearDemo()
         LiveEventLog.shared.reset(gameId: nil)
         start()
     }
@@ -412,7 +414,7 @@ final class GameMonitor {
         client = candidate
         me = summoner
         status = .connected
-        Task { await AccountStore.shared.refresh([.rank, .mastery, .owned, .region], client: candidate, me: summoner) }
+        Task { await AccountStore.shared.refresh([.rank, .mastery, .owned, .region, .friends], client: candidate, me: summoner) }
         return true
     }
 
@@ -463,6 +465,7 @@ final class GameMonitor {
             }
         }
         if !newPhase.isInGame { live = nil }
+        DiscordPresence.shared.update(phase: newPhase)
         onPhaseChange?(newPhase)
     }
 

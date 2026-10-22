@@ -84,6 +84,12 @@ final class PostGameTracker {
             averageDamagePerMinute: minutes > 0 ? Double(damage) / minutes : nil
         )
         summary = result
+        SessionStore.shared.record(.init(
+            id: gameId, endedAt: game.createdAt.addingTimeInterval(Double(game.durationSeconds)), championId: game.me.championId,
+            queueId: game.queueId, win: game.me.win, remake: false, lpDelta: lpChange, kills: game.me.kills, deaths: game.me.deaths,
+            assists: game.me.assists, cs: game.me.cs, durationSec: game.durationSeconds, visionScore: game.me.vision,
+            damage: game.me.damage
+        ))
         if AppSettings.shared.notifyPostGame { notify(result) }
     }
 

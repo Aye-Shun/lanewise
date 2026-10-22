@@ -141,6 +141,17 @@ final class AppSettings {
     /// OP.GG region for Player Lookup when League isn't running; nil follows the account's region.
     var lookupRegion: String? { didSet { Self.store(lookupRegion, "lookupRegion", defaults) } }
     var lastKnownRegion: String? { didSet { Self.store(lastKnownRegion, "lastKnownRegion", defaults) } }
+    var showSituationalItems: Bool { didSet { defaults.set(showSituationalItems, forKey: "showSituationalItems") } }
+    var showProBuilds: Bool { didSet { defaults.set(showProBuilds, forKey: "showProBuilds") } }
+    /// OP.GG region whose top players' builds are shown.
+    var proBuildsRegion: String { didSet { defaults.set(proBuildsRegion, forKey: "proBuildsRegion") } }
+    /// Today's wins, losses and LP at the top of the menu bar menu.
+    var sessionInMenuBar: Bool { didSet { defaults.set(sessionInMenuBar, forKey: "sessionInMenuBar") } }
+    /// Suggest a break between games after `tiltLossStreak` losses in a row.
+    var tiltReminder: Bool { didSet { defaults.set(tiltReminder, forKey: "tiltReminder") } }
+    var tiltLossStreak: Int { didSet { defaults.set(tiltLossStreak, forKey: "tiltLossStreak") } }
+    /// Show the champion, mode and game time as Discord Rich Presence (off until turned on).
+    var discordStatus: Bool { didSet { defaults.set(discordStatus, forKey: "discordStatus") } }
 
     var effectiveLookupRegion: String { lookupRegion ?? lastKnownRegion ?? "NA" }
 
@@ -196,6 +207,13 @@ final class AppSettings {
         bookmarkHotkey = d.object(forKey: "bookmarkHotkey") as? Bool ?? true
         lookupRegion = d.string(forKey: "lookupRegion")
         lastKnownRegion = d.string(forKey: "lastKnownRegion")
+        showSituationalItems = d.object(forKey: "showSituationalItems") as? Bool ?? true
+        showProBuilds = d.object(forKey: "showProBuilds") as? Bool ?? true
+        proBuildsRegion = d.string(forKey: "proBuildsRegion") ?? "KR"
+        sessionInMenuBar = d.object(forKey: "sessionInMenuBar") as? Bool ?? true
+        tiltReminder = d.object(forKey: "tiltReminder") as? Bool ?? true
+        tiltLossStreak = d.object(forKey: "tiltLossStreak") as? Int ?? 3
+        discordStatus = d.bool(forKey: "discordStatus")
     }
 
     static let defaultPanels: Set<OverlayPanelKind> = [.scout, .cooldowns, .farm, .objectives, .gold, .build]

@@ -171,9 +171,21 @@ struct GeneralSettings: View {
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
-            Section("Champ select") {
+            Section {
                 Toggle("Show the pick board", isOn: $settings.showPickBoard)
                 Toggle("Show the lane matchup", isOn: $settings.showMatchupCard)
+                Toggle("Situational items", isOn: $settings.showSituationalItems)
+                Toggle("Pro and top-player builds", isOn: $settings.showProBuilds)
+                if settings.showProBuilds {
+                    Picker("Pro builds from", selection: $settings.proBuildsRegion) {
+                        ForEach(OPGGRegion.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                    }
+                }
+            } header: {
+                Text("Champ select")
+            } footer: {
+                Text("Pro and top-player builds come from OP.GG. Nothing is copied to your client until you click \"Use these runes and items\".")
+                    .foregroundStyle(Palette.secondaryLabel)
             }
 
             Section {
@@ -225,6 +237,32 @@ struct GeneralSettings: View {
             } footer: {
                 Text("Your LP change, and how your KDA, CS and damage compared to your recent average. The same summary appears at the top of Match History. Press ⌃⇧B during a game to mark a moment on its timeline.")
                     .foregroundStyle(Palette.secondaryLabel)
+            }
+
+            Section {
+                Toggle("Show today's session in the menu bar", isOn: $settings.sessionInMenuBar)
+                Toggle("Suggest a break after losses in a row", isOn: $settings.tiltReminder)
+                if settings.tiltReminder {
+                    Picker("Suggest it after", selection: $settings.tiltLossStreak) {
+                        ForEach([2, 3, 4, 5], id: \.self) { Text("\($0) losses in a row").tag($0) }
+                    }
+                }
+            } header: {
+                Text("Between games")
+            } footer: {
+                Text("Today starts at 5 AM. The break suggestion comes once per losing streak, between games, never during one.")
+                    .foregroundStyle(Palette.secondaryLabel)
+            }
+
+            if DiscordPresence.isConfigured {
+                Section {
+                    Toggle("Show what I'm playing on Discord", isOn: $settings.discordStatus)
+                } header: {
+                    Text("Discord")
+                } footer: {
+                    Text("Shows your champion, mode and game time to your Discord friends.")
+                        .foregroundStyle(Palette.secondaryLabel)
+                }
             }
 
             Section {
@@ -436,11 +474,12 @@ struct OverlaySettings: View {
 
 struct PrivacySettings: View {
     private let rows: [(String, String, String)] = [
-        ("desktopcomputer", "Player data", "Read from your League client on this Mac. Your client credentials never leave it."),
+        ("desktopcomputer", "Player data", "Read from your League client on this Mac, including your friends list, only to spot duo partners in your games. Your client credentials never leave it."),
         ("globe", "Builds and opponents", "From OP.GG's public API. Champion names, roles, game mode and your rank tier. Riot ID and region only when you look a player up without League running."),
         ("photo.on.rectangle", "Icons and game data", "From Riot's Data Dragon, plus a few rune icons from CommunityDragon."),
         ("square.and.pencil", "Changes to your client", "Only Lanewise's own rune page, when you lock in (if rune import is on) or click Apply. No accounts, no tracking."),
-        ("internaldrive", "Game timelines", "Game timelines are stored on this Mac, never sent anywhere. The last 50 games are kept; turn this off in General settings."),
+        ("internaldrive", "Game timelines and results", "Game timelines and your recent results (for the session and Progress) are stored on this Mac, never sent anywhere. The last 50 timelines and 300 results are kept; turn timelines off in General settings."),
+        ("bubble.left", "Discord status", "Off unless you turn it on; sent only to the Discord app on this Mac."),
     ]
 
     var body: some View {
@@ -475,6 +514,14 @@ struct ReleaseNotesView: View {
             "Champion Pool: your champions by role, which are strong this patch and which drag you down",
             "Game timeline: kills, objectives and the gold lead of each game, kept for your last 50 games. Press ⌃⇧B in game to mark a moment",
             "Player Lookup works without League running: pick a region and search any Riot ID",
+            "Situational items: when the enemy stacks healing, shields, tanks or one damage type, the late item that answers it and why",
+            "Pro and top-player builds: recent games by top Master+ players on your champion, and one click copies their runes and items to the client",
+            "Win-rate calendar and skill radar: your last weeks by day, and how you fight, farm and keep vision over your last 20 games, on the new Progress screen (⌘9)",
+            "Improvement challenges: one goal over your next 5 games, such as fewer deaths or more CS per minute, done when you hit it in 3",
+            "Duo partners: your win rate and stats with each friend you queue with",
+            "Session tracker: today's wins, losses, LP change and streak in the menu bar menu",
+            "Break reminder: an optional nudge between games after a few losses in a row",
+            "Discord status: your champion, mode and game time as Discord Rich Presence, off unless you turn it on",
         ]),
         ("1.1", [
             "Recall is now called Lanewise. Your settings carry over; you can delete Recall and remove it from Login Items in System Settings",
