@@ -2,6 +2,8 @@ import SwiftUI
 
 struct PlayerLookupView: View {
     @Environment(PlayerLookupStore.self) private var lookup
+    @Environment(GameMonitor.self) private var monitor
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         @Bindable var lookup = lookup
@@ -12,6 +14,7 @@ struct PlayerLookupView: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
                     .onSubmit { Task { await lookup.search() } }
+                if usesOPGG { regionPicker }
                 Button("Look Up") { Task { await lookup.search() } }
                     .disabled(lookup.query.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -37,24 +40,49 @@ struct PlayerLookupView: View {
         }
     }
 
+    /// League isn't running (or a snapshot forces it), so the player is looked up on OP.GG, which needs the region.
+    private var usesOPGG: Bool { lookup.usesOPGG(monitor.status) }
+
+    /// Shows the region in effect; choosing one is the same setting as Settings > General > Player Lookup.
+    private var regionPicker: some View {
+        Picker("Region", selection: Binding(get: { settings.effectiveLookupRegion }, set: { settings.lookupRegion = $0 })) {
+            ForEach(OPGGRegion.allCases) { Text($0.rawValue).tag($0.rawValue) }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .controlSize(.small)
+        .fixedSize()
+        .help("The player's region. League isn't running, so OP.GG is asked.")
+    }
+
+    private var opggRegion: String? {
+        if case .opgg(let region) = lookup.source { return region }
+        return nil
+    }
+
     @ViewBuilder private var content: some View {
         switch lookup.state {
         case .idle:
             ContentUnavailableView("Look Up a Player", systemImage: "magnifyingglass",
-                                   description: Text("Enter a Riot ID to see their rank, recent games and champion pool."))
+                                   description: Text(usesOPGG
+                                       ? "League isn't running, so Lanewise asks OP.GG. Pick the player's region, then enter their Riot ID."
+                                       : "Enter a Riot ID to see their rank, recent games and champion pool."))
         case .searching(let riotID):
             VStack(spacing: 10) {
                 ProgressView()
-                Text("Looking up \(riotID)…").foregroundStyle(Palette.secondaryLabel)
+                Text(opggRegion.map { "Looking up \(riotID) on OP.GG (\($0))…" } ?? "Looking up \(riotID)…")
+                    .foregroundStyle(Palette.secondaryLabel)
             }
         case .notFound(let riotID):
             ContentUnavailableView("No Player Found", systemImage: "person.crop.circle.badge.questionmark",
-                                   description: Text("Couldn't find \(riotID). Check the name and tag."))
+                                   description: Text(opggRegion.map { "Couldn't find \(riotID) in \($0). Check the name, tag and region." }
+                                       ?? "Couldn't find \(riotID). Check the name and tag."))
         case .failed(let message):
             ContentUnavailableView("Can't Look Up", systemImage: "exclamationmark.triangle", description: Text(message))
         case .found(let profile):
             if let store = lookup.history {
-                MatchHistoryView(topContent: AnyView(LookupHeader(profile: profile)), showsPostGame: false)
+                MatchHistoryView(topContent: AnyView(LookupHeader(profile: profile, region: opggRegion, proName: lookup.proName)),
+                                 showsPostGame: false)
                     .environment(store)
             }
         }
@@ -63,15 +91,19 @@ struct PlayerLookupView: View {
 
 private struct LookupHeader: View {
     let profile: PlayerProfile
+    /// Set when the answer came from OP.GG.
+    var region: String?
+    var proName: String?
 
     var body: some View {
-        InsetSection("Player") {
+        InsetSection("Player", trailing: region.map { "From OP.GG · \($0)" },
+                     footer: region == nil ? nil : "League isn't running, so this came from OP.GG. It can differ a little from what the League client shows.") {
             InsetRow(minHeight: 60) {
                 Avatar(url: DataDragon.shared.profileIcon(profile.summoner?.profileIconId), size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(profile.riotID ?? "Player").font(.system(size: 17, weight: .semibold))
-                    if let level = profile.level {
-                        Text("Level \(level)").font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel)
+                    if let subtitle {
+                        Text(subtitle).font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel)
                     }
                 }
                 Spacer()
@@ -81,6 +113,11 @@ private struct LookupHeader: View {
                 }
             }
         }
+    }
+
+    private var subtitle: String? {
+        let parts = [profile.level.map { "Level \($0)" }, proName.map { "Pro: \($0)" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -119,6 +156,8 @@ struct PostGameCard: View {
                 .init(value: compared(game.csPerMinute, summary.averageCSPerMinute, format: "%.1f"), label: "CS/min vs average"),
                 .init(value: compared(summary.damagePerMinute, summary.averageDamagePerMinute, format: "%.0f"), label: "Damage/min vs average"),
             ])
+            GameGradeStrip(game: game)
+            PostGameTimeline(gameId: game.gameId)
             ChallengeProgressStrip(game: game)
         }
     }

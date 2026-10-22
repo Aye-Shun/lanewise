@@ -278,10 +278,17 @@ struct MatchDetailInspector: View {
                         RowDivider()
                         keyValue("Damage", Format.grouped(me.damage))
                         RowDivider()
-                        keyValue("Vision", "\(me.vision)")
-                        RowDivider()
+                        // OP.GG's lists have no vision score.
+                        if store.hasVisionScore {
+                            keyValue("Vision", "\(me.vision)")
+                            RowDivider()
+                        }
                         InsetRow { BuildStrip(player: me, size: 22) }
                     }
+
+                    GameGradeSection(game: game)
+                    // A saved timeline is of your own game (its kills and deaths are marked as yours).
+                    if store.isOwn { GameTimelineSection(gameId: game.gameId) }
 
                     switch store.details[gameId] {
                     case .loaded(let detail)?:

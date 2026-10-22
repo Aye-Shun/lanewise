@@ -3,17 +3,41 @@ import Observation
 
 /// A player's match history, loaded a page at a time from the League client, plus full
 /// ten-player details for games the user opens. `shared` follows the signed-in player; Player
-/// Lookup makes its own store for whoever was searched.
+/// Lookup makes its own store for whoever was searched (through OP.GG when League isn't running).
 @Observable @MainActor
 final class MatchHistoryStore {
     static let shared = MatchHistoryStore()
     static let pageSize = 20
 
+    /// Where the games come from.
+    enum Source: Equatable {
+        case lcu, demo
+        /// OP.GG, for a player looked up without League running: one page of 20 games, no more.
+        case opgg(gameName: String, tagLine: String, region: String)
+    }
+
     /// A specific player's PUUID (or "demo"); nil means the signed-in player.
     @ObservationIgnored let fixedOwner: String?
+    @ObservationIgnored private let fixedSource: Source?
 
-    init(owner: String? = nil) {
+    /// `source` is only for OP.GG lookups; the client and the preview are told apart by the owner.
+    init(owner: String? = nil, source: Source? = nil) {
         fixedOwner = owner
+        fixedSource = source
+    }
+
+    var source: Source {
+        if let fixedSource { return fixedSource }
+        return Self.isDemo(fixedOwner ?? currentOwner) ? .demo : .lcu
+    }
+
+    /// The signed-in player's own history (not a lookup).
+    var isOwn: Bool { fixedOwner == nil }
+
+    /// OP.GG's lists have no vision score.
+    var hasVisionScore: Bool {
+        if case .opgg = source { return false }
+        return true
     }
 
     private(set) var games: [HistoryGame] = []
@@ -25,11 +49,25 @@ final class MatchHistoryStore {
     /// Whose history is loaded: a PUUID, or "demo" for the preview.
     @ObservationIgnored private var owner: String?
     @ObservationIgnored private var loadedAt: Date?
+    /// Callers of `loadPages` waiting for a load that is already running; resumed when it ends.
+    @ObservationIgnored private var idleWaiters: [CheckedContinuation<Void, Never>] = []
+
+    private func finishLoading() {
+        isLoading = false
+        let waiting = idleWaiters
+        idleWaiters = []
+        for waiter in waiting { waiter.resume() }
+    }
 
     /// Loads (or reloads) when the player changed or the list is a few minutes old, so a game
     /// that just ended shows up without a manual refresh.
     func refreshIfNeeded() async {
         let current = currentOwner
+        // An OP.GG lookup is a snapshot: it isn't asked again when you come back to the page.
+        if case .opgg = source {
+            if current != owner { await reload() }
+            return
+        }
         let stale = loadedAt.map { Date().timeIntervalSince($0) > 120 } ?? true
         if current != owner || (stale && current != "demo") {
             await reload()
@@ -37,11 +75,14 @@ final class MatchHistoryStore {
     }
 
     func reload() async {
+        let current = currentOwner
         games = []
-        details = [:]
+        // A played game never changes, so a refresh for the same player keeps the details already read (grades and
+        // timelines don't lose their team facets); a different player starts clean.
+        if current != owner { details = [:] }
         reachedEnd = false
         error = nil
-        owner = currentOwner
+        owner = current
         await loadMore()
     }
 
@@ -53,7 +94,7 @@ final class MatchHistoryStore {
             return
         }
         isLoading = true
-        defer { isLoading = false }
+        defer { finishLoading() }
         guard let page = try? await GameMonitor.shared.fetchHistory(puuid: owner, begin: 0, count: Self.pageSize) else { return }
         let known = Set(games.map(\.gameId))
         let fresh = page.compactMap { HistoryGame(game: $0, puuid: owner) }.filter { !known.contains($0.gameId) }
@@ -64,11 +105,24 @@ final class MatchHistoryStore {
     func loadMore() async {
         guard !isLoading, !reachedEnd, let owner else { return }
         isLoading = true
-        defer { isLoading = false }
+        defer { finishLoading() }
 
-        if owner == "demo" || owner.hasPrefix("demo-") {
+        if Self.isDemo(owner) {
             games = DemoData.history()
             reachedEnd = true
+            loadedAt = Date()
+            return
+        }
+        if case .opgg(let gameName, let tagLine, let region) = source {
+            do {
+                let page = try await OPGGLookup.matches(gameName: gameName, tagLine: tagLine, region: region, limit: Self.pageSize)
+                guard owner == self.owner else { return }  // the player changed while loading
+                games = page
+                error = nil
+            } catch {
+                self.error = OPGGLookup.message(for: error)
+            }
+            reachedEnd = true  // OP.GG's list is one page
             loadedAt = Date()
             return
         }
@@ -86,13 +140,35 @@ final class MatchHistoryStore {
         }
     }
 
+    /// Loads pages until `pages` of them are in or the history ends, for features that read a longer stretch of games
+    /// (the calendar and the skill radar). A page another view is loading right now is waited for, not asked twice.
+    func loadPages(_ pages: Int) async {
+        while !reachedEnd, games.count < pages * Self.pageSize, !Task.isCancelled {
+            if isLoading {
+                await withCheckedContinuation { idleWaiters.append($0) }
+                continue
+            }
+            let before = games.count
+            await loadMore()
+            if games.count == before { return }
+        }
+    }
+
     func loadDetail(_ gameId: Int) async {
         if case .loaded? = details[gameId] { return }
         if case .loading? = details[gameId] { return }
         details[gameId] = .loading
-        if owner == "demo" || owner?.hasPrefix("demo-") == true {
+        if Self.isDemo(owner) {
             if let game = games.first(where: { $0.gameId == gameId }) {
                 details[gameId] = .loaded(DemoData.gameDetail(for: game))
+            }
+            return
+        }
+        if case .opgg = source {
+            do {
+                details[gameId] = .loaded(try await OPGGLookup.gameDetail(gameId: gameId))
+            } catch {
+                details[gameId] = .failed(OPGGLookup.message(for: error))
             }
             return
         }
@@ -101,6 +177,10 @@ final class MatchHistoryStore {
         } catch {
             details[gameId] = .failed(error.localizedDescription)
         }
+    }
+
+    private static func isDemo(_ owner: String?) -> Bool {
+        owner == "demo" || owner?.hasPrefix("demo-") == true
     }
 
     private var currentOwner: String? {

@@ -90,13 +90,20 @@ final class PostGameTracker {
             assists: game.me.assists, cs: game.me.cs, durationSec: game.durationSeconds, visionScore: game.me.vision,
             damage: game.me.damage
         ))
-        if AppSettings.shared.notifyPostGame { notify(result) }
+        if AppSettings.shared.notifyPostGame { await notify(result, history: history) }
     }
 
-    private func notify(_ summary: PostGameSummary) {
+    private func notify(_ summary: PostGameSummary, history: MatchHistoryStore) async {
         let game = summary.game
         let champion = DataDragon.shared.champion(game.me.championId)?.name ?? "your champion"
         var parts: [String] = []
+        if AppSettings.shared.showGameGrade {
+            await history.loadDetail(game.gameId)  // kill participation, so the grade matches the one on the card
+            await GameGrade.ensureRoles(for: [game])  // and the role, when the client gave no position
+            if let grade = GameGrade(game: game, detail: history.details[game.gameId]?.value, recent: history.games, rankMeta: nil) {
+                parts.append("Grade \(grade.overall.label) · \(grade.title)")
+            }
+        }
         if let lp = summary.lpChange { parts.append("\(lp >= 0 ? "+" : "−")\(abs(lp)) LP") }
         if let promotion = summary.promotion { parts.append(promotion) }
         parts.append("\(game.me.kills)/\(game.me.deaths)/\(game.me.assists)")
