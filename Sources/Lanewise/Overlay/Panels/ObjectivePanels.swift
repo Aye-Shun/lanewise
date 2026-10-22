@@ -39,7 +39,7 @@ struct ObjectiveTimersPanel: View {
         }
     }
 
-    /// Only Dragon and Baron can be marked, and only when nothing the feed announced is counting down.
+    /// Only Dragon, Elder and Baron can be marked, and only when nothing the feed announced is counting down.
     private func tap(for timer: ObjectiveTimer, now: Double) -> Tap? {
         let kind: LiveEventLog.Entry.Kind
         switch timer.kind {
