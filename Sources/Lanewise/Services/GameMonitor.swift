@@ -374,6 +374,9 @@ final class GameMonitor {
     // MARK: - Polling
 
     private func tick() async {
+        // Riot's static data is loaded at launch; when that came back incomplete (no network yet right after login)
+        // it is tried again here, in the background.
+        DataDragon.shared.retryIfNeeded()
         if client == nil, !(await connect()) { return }
         guard let client else { return }
 
@@ -454,7 +457,8 @@ final class GameMonitor {
             if status == .connected { Task { await PostGameTracker.shared.gameStarted() } }
         }
         // The game ended normally (not a dropped connection): summarize it once stats are in.
-        if oldPhase.isInGame && [.preEndOfGame, .endOfGame, .waitingForStats].contains(newPhase), status == .connected {
+        // (A Teamfight Tactics game never reaches the League match history, so there is nothing to wait for.)
+        if oldPhase.isInGame && [.preEndOfGame, .endOfGame, .waitingForStats].contains(newPhase), status == .connected, gameMode != .tft {
             PostGameTracker.shared.gameEnded(gameId: gameId, queueId: queueId)
         }
         // Any way out of a game (the end, or a dropped connection) saves its timeline.
@@ -505,9 +509,10 @@ final class GameMonitor {
 
         let actions = (session.actions ?? []).joined().compactMap(\.value)
         let lockedCells = Set(actions.filter { $0.type == "pick" && $0.completed == true }.compactMap(\.actorCellId))
-        let bans = Set(actions.filter { $0.type == "ban" && $0.completed == true }.compactMap { $0.championId.nonZero })
-            .union((session.bans?.myTeamBans ?? []) + (session.bans?.theirTeamBans ?? []))
-            .subtracting([0])
+        var bans = Set(actions.filter { $0.type == "ban" && $0.completed == true }.compactMap { $0.championId.nonZero })
+        bans.formUnion(session.bans?.myTeamBans ?? [])
+        bans.formUnion(session.bans?.theirTeamBans ?? [])
+        bans.remove(0)
         if bans != bannedChampions { bannedChampions = bans }
 
         let slots = (session.myTeam ?? []).enumerated().map { index, player in
@@ -643,6 +648,9 @@ final class GameMonitor {
     }
 
     private func refreshGame(_ client: LCUClient) async {
+        // Teamfight Tactics goes through the same phases, but it has no teams to scout and no Live Client data, so its
+        // game is left alone: the session is only looked at now and then (the next game may be League again).
+        if gameMode == .tft, Date().timeIntervalSince(lastSessionFetch) <= 30 { return }
         // The game session only matters until both teams are known; after that, ask the (busy)
         // client for it rarely and spend the in-game polls on live data.
         let teamsKnown = (lobby.map { $0.blue.count + $0.red.count } ?? 0) >= 10
@@ -655,6 +663,12 @@ final class GameMonitor {
                 resolvedRiotIDs = [:]
                 attemptedRiotIDs = []
                 CooldownTracker.shared.resetIfNewGame(id)
+            }
+            // (The queue is only known now: until this first look the mode was still the last game's.)
+            if gameMode == .tft {
+                if lobby != nil { lobby = nil }
+                if live != nil { live = nil }
+                return
             }
             let picks = Dictionary(
                 (data.playerChampionSelections ?? []).compactMap(\.value).compactMap { selection in

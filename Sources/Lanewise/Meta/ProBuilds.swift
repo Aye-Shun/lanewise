@@ -76,7 +76,7 @@ final class ProBuildsStore {
         "data.game_history[].participants[].{champion_id,position,items[]}",
         "data.game_history[].participants[].summoner.{game_name,tagline}",
         "data.game_history[].participants[].rune.{primary_page_id,primary_rune_id,secondary_page_id}",
-        "data.game_history[].participants[].stats.{kill,death,assist,minion_kill,result}",
+        "data.game_history[].participants[].stats.{kill,death,assist,minion_kill,neutral_minion_kill,result}",
     ]
 
     /// The item set written by "Use these items": its own uid, so it sits beside the common build's set.
@@ -181,7 +181,7 @@ final class ProBuildsStore {
             return ProBuild(
                 id: id, player: player.name, tag: player.tag, proName: player.proName, tier: player.tier, champion: champion,
                 win: result == "WIN", kills: stats.kill ?? 0, deaths: stats.death ?? 0, assists: stats.assist ?? 0,
-                cs: stats.minionKill ?? 0, seconds: game.gameLengthSecond ?? 0, date: game.createdAt.flatMap(Self.date(from:)),
+                cs: (stats.minionKill ?? 0) + (stats.neutralMinionKill ?? 0), seconds: game.gameLengthSecond ?? 0, date: game.createdAt.flatMap(Self.date(from:)),
                 keystone: me.rune?.primaryRuneId, primaryTree: me.rune?.primaryPageId, secondaryTree: me.rune?.secondaryPageId,
                 items: items
             )
@@ -277,6 +277,8 @@ final class ProBuildsStore {
             var death: Int?
             var assist: Int?
             var minionKill: Int?
+            /// Jungle camps, which `minion_kill` leaves out (a jungler's CS is mostly these).
+            var neutralMinionKill: Int?
             var result: String?
         }
     }

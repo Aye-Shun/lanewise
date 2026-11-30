@@ -70,14 +70,26 @@ final class MatchHistoryStore {
             if current != owner { await reload() }
             return
         }
+        guard let current else {
+            // League isn't running (your own history only): the games already loaded stay on screen. A preview's sample
+            // games go when the preview does.
+            if Self.isDemo(owner) { await reload() }
+            return
+        }
         let stale = loadedAt.map { Date().timeIntervalSince($0) > 120 } ?? true
-        if current != owner || (stale && current != "demo") {
+        if current != owner {
             await reload()
+        } else if stale, !Self.isDemo(current) {
+            // The same player: add what's new rather than start over, so the pages loaded since (Load More, the 60
+            // games the Champion Pool reads) and the game that's open stay as they are.
+            if games.isEmpty { await reload() } else { await refreshLatest() }
         }
     }
 
     func reload() async {
         let current = currentOwner
+        // Your own history with League closed: there is nowhere to load from, so what's on screen stays.
+        if current == nil, !games.isEmpty, !Self.isDemo(owner) { return }
         games = []
         // A played game never changes, so a refresh for the same player keeps the details already read (grades and
         // timelines don't lose their team facets); a different player starts clean.
@@ -169,6 +181,8 @@ final class MatchHistoryStore {
         if Self.isDemo(owner) {
             if let game = games.first(where: { $0.gameId == gameId }) {
                 details[gameId] = .loaded(DemoData.gameDetail(for: game))
+            } else {
+                details[gameId] = nil  // not a sample game: don't leave it loading forever
             }
             return
         }

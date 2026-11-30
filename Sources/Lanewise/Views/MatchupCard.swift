@@ -271,7 +271,8 @@ private struct MatchupBody: View {
             if let style = matchup.playStyle.nonEmpty {
                 HStack(spacing: 6) {
                     Text("Suggested style").sfont(11).foregroundStyle(Palette.secondaryLabel)
-                    Text(style.capitalizedFirst).sfont(13, .semibold)
+                    // OP.GG's styles are "aggressive", "defensive" and "even"; the last reads oddly as a style.
+                    Text(style.lowercased() == "even" ? "Balanced" : style.capitalizedFirst).sfont(13, .semibold)
                 }
             }
             if let tip = matchup.opponentTip.nonEmpty {

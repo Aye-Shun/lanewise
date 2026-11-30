@@ -8,7 +8,7 @@ import SwiftUI
 /// draft, pickboard, situational, probuilds, players, players-inspector, plan, plan-loading, scoreboard, settings,
 /// settings-general, overlays, overlays-aram, loading, loading-aram, menubar, tilt.
 /// Diagnostics (they print instead of rendering): timer-test, tab-stress, window-sizing, objective-test,
-/// decode-test, mode-test, session-test, grade-test, discord-test, and lookup-test, which asks OP.GG about
+/// decode-test, opgg-test, mode-test, session-test, grade-test, discord-test, and lookup-test, which asks OP.GG about
 /// `--riot-id` only with `--live`.
 /// Add `--appearance light` to render the light appearance, and `--sort meta|matchup|teamFit|mine` to
 /// pick the pick board's order in `pickboard`. Scenes never write settings.
@@ -69,11 +69,16 @@ enum SnapshotRunner {
             SnapshotHooks.pickBoardSort = sort.flatMap(PickBoardSort.init(rawValue:))
             monitor.enterDemo(Self.stage(scene), mode: Self.mode(scene))
             if scene == "decode-test" {
+                await Self.staticDataTest()
                 Self.decodeTest()
                 return
             }
             if scene == "session-test" {
                 Self.sessionTest()
+                return
+            }
+            if scene == "opgg-test" {
+                await Self.opggTest()
                 return
             }
             if scene == "discord-test" {
@@ -221,9 +226,9 @@ enum SnapshotRunner {
                 PlayerLookupStore.shared.forceOPGG = scene == "lookup-opgg"
                 await PlayerLookupStore.shared.search("Windwall#YAS")
                 if let store = PlayerLookupStore.shared.history {
-                    let urls = store.games.flatMap { $0.me.items }.compactMap { DataDragon.shared.itemIcon($0) }
-                        + store.games.compactMap { DataDragon.shared.championIcon($0.me.championId) }
-                        + [DataDragon.shared.profileIcon(PlayerLookupStore.shared.foundProfile?.summoner?.profileIconId)].compactMap { $0 }
+                    var urls: [URL] = store.games.flatMap(\.me.items).compactMap { DataDragon.shared.itemIcon($0) }
+                    urls += store.games.compactMap { DataDragon.shared.championIcon($0.me.championId) }
+                    if let icon = DataDragon.shared.profileIcon(PlayerLookupStore.shared.foundProfile?.summoner?.profileIconId) { urls.append(icon) }
                     await withTaskGroup(of: Void.self) { group in
                         for url in Set(urls) { group.addTask { _ = await ImageCache.shared.image(for: url) } }
                     }
@@ -239,9 +244,11 @@ enum SnapshotRunner {
                 if let first = MatchHistoryStore.shared.games.first {
                     navigation.selectedGame = first.gameId
                     await MatchHistoryStore.shared.loadDetail(first.gameId)
-                    let urls = (MatchHistoryStore.shared.games.flatMap { $0.me.items + [$0.me.championId] }).compactMap { DataDragon.shared.itemIcon($0) }
-                        + MatchHistoryStore.shared.games.compactMap { DataDragon.shared.championIcon($0.me.championId) }
-                        + (MatchHistoryStore.shared.details[first.gameId]?.value?.players ?? []).compactMap { DataDragon.shared.championIcon($0.championId) }
+                    let games = MatchHistoryStore.shared.games
+                    let players = MatchHistoryStore.shared.details[first.gameId]?.value?.players ?? []
+                    var urls: [URL] = games.flatMap(\.me.items).compactMap { DataDragon.shared.itemIcon($0) }
+                    urls += games.compactMap { DataDragon.shared.championIcon($0.me.championId) }
+                    urls += players.compactMap { DataDragon.shared.championIcon($0.championId) }
                     await withTaskGroup(of: Void.self) { group in
                         for url in Set(urls) { group.addTask { _ = await ImageCache.shared.image(for: url) } }
                     }
@@ -338,8 +345,8 @@ extension SnapshotRunner.Delegate {
     /// Diagnostic: the queue-to-mode table.
     @MainActor
     static func modeTest() {
-        for queue in [400, 420, 430, 440, 450, 480, 490, 700, 900, 1010, 1300, 1700, 1900, 2400] {
-            let map = [450, 2400].contains(queue) ? 12 : queue == 1700 ? 30 : 11
+        for queue in [400, 420, 430, 440, 450, 480, 490, 700, 900, 1010, 1100, 1300, 1700, 1900, 2400] {
+            let map = [450, 2400].contains(queue) ? 12 : queue == 1700 ? 30 : queue == 1100 ? 22 : 11
             let mode = GameMode(mapId: map, queueId: queue)
             print("queue \(queue) (map \(map)): \(mode.rawValue), metaMode \(mode.metaMode ?? "nil"), position \(mode.metaPositionArgument(.mid)), isRift \(mode.isRift), isAram \(mode.isAram), hasAugments \(mode.hasAugments)")
         }
@@ -445,6 +452,50 @@ extension SnapshotRunner.Delegate {
 
         let realAfter = realFile.flatMap { try? Data(contentsOf: $0) }
         check("real session.json", realBefore == realAfter, realBefore == nil && realAfter == nil ? "none exists, and the preview didn't create one" : "unchanged by the preview")
+    }
+
+    /// Diagnostic: OP.GG answers; when it can't be reached, an answer kept on disk is used even past its six hours; and
+    /// words where data should be are an error. Asks OP.GG one small question (Ahri's damage type).
+    @MainActor
+    static func opggTest() async {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let tool = "lol_get_champion_analysis"
+        let arguments: [String: OPArg] = ["game_mode": "ranked", "champion": "AHRI", "position": "mid"]
+        let fields = ["data.damage_type"]
+        let live = try? await OPGGClient.shared.call(tool: tool, arguments: arguments, fields: fields)
+        check("OP.GG answers", live != nil, live.map { String(decoding: $0, as: UTF8.self) } ?? "no answer")
+
+        // The same question through a client whose endpoint nothing listens on, with the kept answer made a day old.
+        DiskCache.setAge(key: OPGGClient.cacheKey(tool: tool, arguments: arguments, fields: fields), to: 24 * 3600)
+        let unreachable = OPGGClient(endpoint: URL(string: "https://127.0.0.1:9/mcp")!)
+        let kept = try? await unreachable.call(tool: tool, arguments: arguments, fields: fields)
+        check("kept answer during an outage", live != nil && kept == live, "the day-old answer on disk came back when OP.GG couldn't be reached: \(live != nil && kept == live)")
+        var failed = false
+        do {
+            _ = try await unreachable.call(tool: tool, arguments: ["game_mode": "ranked", "champion": "NOBODY", "position": "mid"], fields: fields)
+        } catch {
+            failed = true
+        }
+        check("no answer without one kept", failed, "a question that was never answered still fails")
+
+        let odd = ["No data available", "null", "1e999", "class Data: x\n\nData(1e999)"].map { (try? OPGGClient.payload(text: $0)) == nil }
+        let fine = (try? OPGGClient.payload(text: "class Data: x\n\nData(5)")).map { String(decoding: $0, as: UTF8.self) }
+        check("not a payload", odd == [true, true, true, true] && fine == #"{"x":5}"#,
+              "a sentence, null and an out-of-range number are errors (\(odd)); a well-formed answer still reads: \(fine ?? "nil")")
+    }
+
+    /// Diagnostic: the static data just loaded was kept on disk, and loads again from there alone, as at a login
+    /// before the network is up.
+    @MainActor
+    static func staticDataTest() async {
+        let live = DataDragon.shared
+        let kept = DataDragon(offline: true)
+        await kept.load()
+        let same = kept.version == live.version && kept.champions == live.champions && kept.items == live.items
+            && kept.runes == live.runes && kept.runeTrees == live.runeTrees && kept.spellsByKey == live.spellsByKey
+        let ok = !live.champions.isEmpty && same && kept.champion(named: "Lee Sin")?.key == 64
+        print("\(ok ? "ok  " : "FAIL") static data kept on disk: patch \(kept.version) read back without the CDN: \(kept.champions.count) champions, "
+              + "\(kept.items.count) items, \(kept.runes.count) runes, \(kept.spellsByKey.count) spells (the same as loaded: \(same))")
     }
 
     /// Diagnostic: the sample payloads in `Fixtures` decode, and the preview's event log is filled.
@@ -571,6 +622,29 @@ extension SnapshotRunner.Delegate {
         check("tier for other players' champions", others == ["nil", "nil", "all", "all", "all"]
                 && MetaStore.championKey(103, .mid, .summonersRift, sample: .other) != MetaStore.championKey(103, .mid, .summonersRift),
               others.joined(separator: ","))
+
+        // OP.GG names champions by display name in UPPER_SNAKE_CASE; its matchup guide and leaderboard reject asset ids (LEESIN, MONKEYKING).
+        let dragon = DataDragon.shared
+        let opggNames = ["Lee Sin", "Wukong", "Nunu & Willump", "Dr. Mundo", "Kai'Sa", "Jarvan IV", "Ahri"].map { dragon.champion(named: $0)?.opggName ?? "?" }
+        let plainNames = dragon.champions.values.allSatisfy { info in
+            !info.opggName.isEmpty && info.opggName.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+        }
+        check("OP.GG champion names", opggNames == ["LEE_SIN", "WUKONG", "NUNU_WILLUMP", "DR_MUNDO", "KAISA", "JARVAN_IV", "AHRI"] && plainNames,
+              opggNames.joined(separator: ", ") + "; all \(dragon.champions.count) names are letters, digits and underscores: \(plainNames)")
+
+        // Damage types where the class tags mislead: an AP assassin doesn't add physical damage.
+        func championKey(_ name: String) -> Int { dragon.champion(named: name)?.key ?? 0 }
+        let physicalTeam = TeamComposition(champions: ["Zed", "Talon", "Jinx"].map(championKey), damageTypes: [:])
+        let fizzReasons = physicalTeam.fit(adding: championKey("Fizz")).1
+        let magicTeam = TeamComposition(champions: ["Fizz", "Akali", "Gwen", "Teemo"].map(championKey), damageTypes: [:])
+        check("damage type estimates", fizzReasons.contains("Adds magic damage") && magicTeam.apShare == 1 && physicalTeam.adShare == 1
+                && TeamComposition.estimatedType(tags: ["Assassin", "Fighter"]) == .ad,
+              "Fizz next to three AD champions: \(fizzReasons.joined(separator: ", ")); Fizz, Akali, Gwen and Teemo are \(Format.percent(magicTeam.apShare)) magic damage")
+
+        // Teamfight Tactics isn't League: its map or queue makes a mode of its own, with no builds.
+        let tftModes = [GameMode(mapId: 22, queueId: 1100), GameMode(mapId: 22, queueId: nil), GameMode(mapId: nil, queueId: 1090), GameMode(mapId: 11, queueId: 420)]
+        check("Teamfight Tactics", tftModes == [.tft, .tft, .tft, .summonersRift] && GameMode.tft.metaMode == nil && !GameMode.tft.isRift && !GameMode.tft.showsGold,
+              tftModes.map(\.rawValue).joined(separator: ", "))
 
         // Lane prediction: with all five picks in, the last enemy takes the last lane even when the lane meta lists no rate for it.
         let rates: [Int: [MetaPosition: Double]] = [1: [.top: 0.9], 2: [.jungle: 0.9], 3: [.adc: 0.9], 4: [.support: 0.9], 5: [.top: 0.2]]

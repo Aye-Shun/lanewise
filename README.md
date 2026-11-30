@@ -88,7 +88,7 @@ A narrow column on the left edge of the screen (press ⌃⇧M to drag it somewhe
 |---|---|
 | **Spell Timers** | One row per enemy with their two summoner spells. Click a spell when you see it cast and it greys out and counts down live. Accounts for Ionian Boots; click again to clear. |
 | **CS/min** | Your CS per minute and total CS, plus the share of lane minions you've collected if you play top, mid or bot. |
-| **Objectives** | When Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces (times only). Click a Dragon, Elder Dragon or Baron row once it says *Up*, or press ⌃⇧D or ⌃⇧N for Dragon or Baron, to mark a kill you saw. An optional sound plays shortly before a respawn. |
+| **Objectives** | When Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces (times only). Click a Dragon, Elder Dragon or Baron row once it says *Up*, or press ⌃⇧D or ⌃⇧N for Dragon or Baron, to mark a kill you saw; click or press again to take the mark back. An optional sound plays shortly before a respawn. |
 | **ARAM Augments** *(off by default)* | ARAM Mayhem only: a reference list of the augments that perform well on your champion, from OP.GG. |
 | **Gold Diff** *(hold Tab)* | Item-gold lead over your lane opponent, the team difference, and a per-lane chart. |
 | **Next Item** *(hold Tab)* | The next item of the common build, adjusted to what you already own, with the gold you still need. |
@@ -98,7 +98,8 @@ while Tab is held, or always if you turn on *Keep everything on screen*. The **�
 Lanes tile hides it until the next game.
 
 These sections are made for Summoner's Rift. In ARAM, holding Tab shows Gold Diff and Next Item
-(and the augments list, if you turn it on); Arena gets only the Lanes tile.
+(and the augments list, if you turn it on); Arena gets only the Lanes tile. Teamfight Tactics games are
+left alone.
 
 ### Lanes tile
 
@@ -185,8 +186,8 @@ and ARAM Mayhem) to try every screen and the overlay without a game.
 | ⌘1 – ⌘9 | Overview, Match History, Player Lookup, Draft, Players, Game Plan, Scoreboard, Champion Pool, Progress |
 | ⌘, | Settings |
 | ⌃⇧B | Bookmark a moment on the game's timeline (only works during a game) |
-| ⌃⇧D | Mark a Dragon kill you saw (only works during a game) |
-| ⌃⇧N | Mark a Baron kill you saw (only works during a game) |
+| ⌃⇧D | Mark a Dragon kill you saw, once the Dragon row says *Up*; again to take it back (only works during a game) |
+| ⌃⇧N | The same for Baron |
 
 ⌃⇧B, ⌃⇧D and ⌃⇧N are system-wide, so Lanewise only registers them while a game is on and releases them
 afterwards. You can turn them off in Settings → Overlay → *Objectives*.
@@ -197,8 +198,8 @@ afterwards. You can turn them off in Settings → Overlay → *Objectives*.
 |---|---|
 | League client local API (127.0.0.1) | Your account, rank, region, owned champions, friends (only to recognize duo partners in your own games), champ select, the game's players, match history, mastery and player lookups. Found through the client's lockfile, or its process arguments if League is installed outside /Applications. No API key. |
 | Live Client Data API (127.0.0.1:2999) | Riot's official in-game API: the clock, scores, items, summoner spells, runes and the event feed (kills, Dragon, Baron, towers, inhibitors). |
-| [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta, ARAM Mayhem augments and top players' recent builds. Champion names, roles, the game mode and your rank tier are sent, and for top players' builds the region you pick in Settings and then the Riot IDs of the public champion leaderboard's top players (nobody from your games). The Riot ID and region you search are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours. |
-| [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | Champion, item, rune and summoner spell data and icons. |
+| [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta, ARAM Mayhem augments and top players' recent builds. Champion names, roles, the game mode and your rank tier are sent, and for top players' builds the region you pick in Settings and then the Riot IDs of the public champion leaderboard's top players (nobody from your games). The Riot ID and region you search are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours, and an older answer (up to a week) is used when OP.GG can't be reached. |
+| [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | Champion, item, rune and summoner spell data and icons. The data files of the current patch are kept on this Mac (in its caches folder), so Lanewise still has them when it opens at login before the network is up; a launch only asks for the patch number. |
 | [CommunityDragon](https://communitydragon.org) | Icons for rune stat shards, which Data Dragon doesn't include. |
 | Discord app (local socket on this Mac) | Rich Presence, only if you turn on Discord status: your champion, mode and game time, sent to the Discord app running on this Mac and nowhere else. |
 
@@ -214,11 +215,13 @@ newest 300 games, for the session and Progress) in `~/Library/Application Suppor
 slows to every 3–4 seconds outside ready checks, champ select and games; the Tab-key check and the
 in-game hotkeys run only during games; objective timers and game events ride on the existing in-game
 poll; the session, break reminder and Discord status update when a game ends or the game phase changes,
-with no polling of their own; overlay windows are released after each game; and build data is cached on disk.
+with no polling of their own; overlay windows are released after each game; and build data and Riot's static data
+are cached on disk.
 
 ## Build from source
 
-Requirements: macOS 14 or later and Xcode 15.3 or later (Swift 5.10+).
+Requirements: macOS 14 or later and Xcode 15.3 or later (Swift 5.10+). Every push is built with Xcode 16 on
+GitHub Actions.
 
 ```bash
 git clone https://github.com/Aye-Shun/lanewise.git
@@ -246,10 +249,15 @@ windows. `--sort meta|matchup|teamFit|mine` picks the pick board's order in `pic
 
 Diagnostic scenes print checks instead of rendering: `window-sizing`, `tab-stress` (overlay sizing),
 `timer-test` (spell timers), `objective-test` (objective timers), `decode-test` (the Live Client,
-analysis, matchup, augment and lane meta payloads decode, and the preview's event log), `mode-test` (which
-queue is which game mode), `session-test` (the session store: recording, saving and the sample day),
+analysis, matchup, augment and lane meta payloads decode, the preview's event log, and the static data read
+back from disk), `opgg-test` (OP.GG answers, and an answer kept on disk is used when it can't be reached),
+`mode-test` (which queue is which game mode), `session-test` (the session store: recording, saving and the sample day),
 `grade-test` (the sample games' grades) and `discord-test` (the Rich Presence payloads for each preview phase,
 without connecting).
+
+`scripts/ci-checks.sh` runs every diagnostic scene (a line that starts with `FAIL` fails it) and renders every
+snapshot scene in both appearances into `build/checks`. GitHub Actions runs it on every push and pull request
+and keeps the screenshots as an artifact, next to a universal `Lanewise.zip` built from `main`.
 
 `lookup-test` checks Player Lookup against OP.GG and contacts OP.GG only with `--live`. Then it looks up the
 Riot ID and region given by `--riot-id` and `--region` (a public pro, `Hide on bush#KR1` in KR, by default) and

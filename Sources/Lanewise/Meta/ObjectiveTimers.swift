@@ -59,6 +59,31 @@ enum ObjectiveTimers {
         return [dragon(entries), baron(entries)] + inhibitors(entries, now: now)
     }
 
+    /// What a click on a row, or its hotkey, does.
+    enum MarkAction: Equatable {
+        /// Record a kill you saw.
+        case mark(LiveEventLog.Entry.Kind)
+        /// Take back the mark the row is counting down from (the entry's id in `LiveEventLog`).
+        case unmark(Int)
+    }
+
+    /// Only Dragon, Elder and Baron can be marked, and only once the row says Up: while a kill the feed announced (or
+    /// the first spawn) is still counting down there is nothing to have seen. A row counting down from your own mark
+    /// takes the mark back.
+    static func markAction(for timer: ObjectiveTimer, now: Double) -> MarkAction? {
+        let kind: LiveEventLog.Entry.Kind
+        switch timer.kind {
+        case .dragon: kind = .dragon
+        case .elder: kind = .elder
+        case .baron: kind = .baron
+        case .inhibitor: return nil
+        }
+        switch timer.reason {
+        case .manual(let id): return .unmark(id)
+        case .firstSpawn, .respawn: return now >= timer.readyAt ? .mark(kind) : nil
+        }
+    }
+
     private typealias Entry = LiveEventLog.Entry
 
     /// The kills of these kinds in time order. A mark you made is dropped once the feed announces the same kill.

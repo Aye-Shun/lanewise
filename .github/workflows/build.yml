@@ -1,0 +1,55 @@
+name: Build
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Build
+        run: swift build
+      - name: Diagnostics and screenshots
+        run: scripts/ci-checks.sh build/checks
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checks
+          path: build/checks
+          if-no-files-found: ignore
+
+  # The app as it would be released: universal, optimized, ad-hoc signed.
+  package:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Lanewise.app
+        run: UNIVERSAL=1 scripts/build-app.sh
+      - name: Check the app
+        run: |
+          codesign --verify --deep --strict build/Lanewise.app
+          lipo -archs build/Lanewise.app/Contents/MacOS/Lanewise
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/Lanewise.app/Contents/Info.plist
+      # Zipped here because an artifact doesn't keep the executable bit.
+      - name: Zip
+        run: ditto -c -k --keepParent build/Lanewise.app build/Lanewise.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lanewise
+          path: build/Lanewise.zip

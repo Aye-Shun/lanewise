@@ -29,31 +29,6 @@ struct ObjectiveTimersPanel: View {
         }
     }
 
-    private enum Tap {
-        case mark(LiveEventLog.Entry.Kind)
-        case unmark(Int)
-
-        var marks: Bool {
-            if case .mark = self { return true }
-            return false
-        }
-    }
-
-    /// Only Dragon, Elder and Baron can be marked, and only when nothing the feed announced is counting down.
-    private func tap(for timer: ObjectiveTimer, now: Double) -> Tap? {
-        let kind: LiveEventLog.Entry.Kind
-        switch timer.kind {
-        case .dragon: kind = .dragon
-        case .elder: kind = .elder
-        case .baron: kind = .baron
-        case .inhibitor: return nil
-        }
-        switch timer.reason {
-        case .manual(let id): return .unmark(id)
-        case .firstSpawn, .respawn: return now >= timer.readyAt ? .mark(kind) : nil
-        }
-    }
-
     @ViewBuilder private func row(_ timer: ObjectiveTimer, now: Double, allyIsBlue: Bool) -> some View {
         let look = Self.look(timer.kind, allyIsBlue: allyIsBlue)
         let content = HStack(spacing: 6 * scale) {
@@ -66,7 +41,7 @@ struct ObjectiveTimersPanel: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
 
-        if let action = tap(for: timer, now: now) {
+        if let action = ObjectiveTimers.markAction(for: timer, now: now) {
             Button {
                 switch action {
                 case .mark(let kind): LiveEventLog.shared.mark(kind, at: monitor.estimatedGameTime())
@@ -74,7 +49,7 @@ struct ObjectiveTimersPanel: View {
                 }
             } label: { content }
             .buttonStyle(.plain)
-            .help(Self.help(timer, canMark: action.marks))
+            .help(Self.help(timer, canMark: Self.marks(action)))
         } else {
             content.help(Self.help(timer, canMark: false))
         }
@@ -94,6 +69,11 @@ struct ObjectiveTimersPanel: View {
             }
         }
         .frame(minWidth: 36 * scale, alignment: .trailing)
+    }
+
+    private static func marks(_ action: ObjectiveTimers.MarkAction) -> Bool {
+        if case .mark = action { return true }
+        return false
     }
 
     private static func look(_ kind: ObjectiveTimer.Kind, allyIsBlue: Bool) -> (name: String, symbol: String, color: Color) {
@@ -140,9 +120,13 @@ struct AugmentsPanel: View {
     /// scores: the top scores mostly sit one tier down. It still sorts first, so the list leads with what players take.
     /// Rows without a tier or score go last, and rows whose name is blank (OP.GG has some) are dropped.
     static func ranked(_ augments: [AramAugment]) -> [AramAugment] {
-        augments.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.sorted {
-            ($0.tier ?? .max, -($0.performance ?? -.infinity), -($0.popularity ?? 0))
-                < ($1.tier ?? .max, -($1.performance ?? -.infinity), -($1.popularity ?? 0))
+        let named = augments.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return named.sorted { a, b in
+            let tierA = a.tier ?? Int.max, tierB = b.tier ?? Int.max
+            if tierA != tierB { return tierA < tierB }
+            let scoreA = a.performance ?? -Double.infinity, scoreB = b.performance ?? -Double.infinity
+            if scoreA != scoreB { return scoreA > scoreB }
+            return (a.popularity ?? 0) > (b.popularity ?? 0)
         }
     }
 
@@ -330,6 +314,18 @@ enum ObjectiveDiagnostics {
         let again = ObjectiveTimers.compute([inhibitor, back, Entry(id: 32, kind: .inhibitor, time: 2000, byAlly: false, structure: "Barracks_T2_C1", structureBlueSide: false)], now: 2010, mode: .summonersRift)
         check("inhibitor", readyAt(down, key) == 1800 && readyAt(late, key) == nil && readyAt(announced, key) == nil && readyAt(again, key) == 2300,
               "down until \(Format.clock(readyAt(down, key) ?? 0)); gone after it's back, down again until \(Format.clock(readyAt(again, key) ?? 0))")
+
+        // A click or a hotkey marks only a row that says Up and takes back a mark of your own; inhibitors can't be marked.
+        func action(_ timers: [ObjectiveTimer], _ kind: ObjectiveTimer.Kind, at now: Double) -> ObjectiveTimers.MarkAction? {
+            timers.first { $0.kind == kind }.flatMap { ObjectiveTimers.markAction(for: $0, now: now) }
+        }
+        let actions: [ObjectiveTimers.MarkAction?] = [
+            action(start, .dragon, at: 299), action(start, .dragon, at: 300), action(marked, .dragon, at: 410),
+            action(afterSoul, .elder, at: 1709), action(afterSoul, .elder, at: 1710), action(down, key, at: 1900),
+        ]
+        let expected: [ObjectiveTimers.MarkAction?] = [nil, .mark(.dragon), .unmark(id), nil, .mark(.elder), nil]
+        check("mark rule", actions == expected,
+              "nothing while a row counts down, a mark once it says Up (Elder as Elder), your own mark comes back off, never an inhibitor")
 
         // Augments: lowest tier number first, then score; blank names (OP.GG has a "   ") are dropped.
         let json = #"{"data": {"augments": [{"id": 1, "name": "A", "tier": 4, "performance": 97.8, "popular": 0.13}, {"id": 2, "name": "B", "tier": 3, "performance": 84.8, "popular": 0.22}, {"id": 3, "name": "C", "tier": 3, "performance": 91.9, "popular": 0.2}, {"id": 4, "name": "D", "tier": 5, "performance": 93.2, "popular": 0.01}, {"id": 5, "name": "E", "tier": 4, "performance": 80.1, "popular": 0.05}, {"id": 6, "name": "   ", "tier": 3, "performance": 78.5, "popular": 0.22}, {"id": 7, "name": "", "tier": 3, "performance": 99, "popular": 0.3}]}}"#
