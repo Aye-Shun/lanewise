@@ -221,9 +221,9 @@ enum SnapshotRunner {
                 PlayerLookupStore.shared.forceOPGG = scene == "lookup-opgg"
                 await PlayerLookupStore.shared.search("Windwall#YAS")
                 if let store = PlayerLookupStore.shared.history {
-                    let urls = store.games.flatMap { $0.me.items }.compactMap { DataDragon.shared.itemIcon($0) }
-                        + store.games.compactMap { DataDragon.shared.championIcon($0.me.championId) }
-                        + [DataDragon.shared.profileIcon(PlayerLookupStore.shared.foundProfile?.summoner?.profileIconId)].compactMap { $0 }
+                    var urls: [URL] = store.games.flatMap(\.me.items).compactMap { DataDragon.shared.itemIcon($0) }
+                    urls += store.games.compactMap { DataDragon.shared.championIcon($0.me.championId) }
+                    if let icon = DataDragon.shared.profileIcon(PlayerLookupStore.shared.foundProfile?.summoner?.profileIconId) { urls.append(icon) }
                     await withTaskGroup(of: Void.self) { group in
                         for url in Set(urls) { group.addTask { _ = await ImageCache.shared.image(for: url) } }
                     }
@@ -239,9 +239,11 @@ enum SnapshotRunner {
                 if let first = MatchHistoryStore.shared.games.first {
                     navigation.selectedGame = first.gameId
                     await MatchHistoryStore.shared.loadDetail(first.gameId)
-                    let urls = (MatchHistoryStore.shared.games.flatMap { $0.me.items + [$0.me.championId] }).compactMap { DataDragon.shared.itemIcon($0) }
-                        + MatchHistoryStore.shared.games.compactMap { DataDragon.shared.championIcon($0.me.championId) }
-                        + (MatchHistoryStore.shared.details[first.gameId]?.value?.players ?? []).compactMap { DataDragon.shared.championIcon($0.championId) }
+                    let games = MatchHistoryStore.shared.games
+                    let players = MatchHistoryStore.shared.details[first.gameId]?.value?.players ?? []
+                    var urls: [URL] = games.flatMap(\.me.items).compactMap { DataDragon.shared.itemIcon($0) }
+                    urls += games.compactMap { DataDragon.shared.championIcon($0.me.championId) }
+                    urls += players.compactMap { DataDragon.shared.championIcon($0.championId) }
                     await withTaskGroup(of: Void.self) { group in
                         for url in Set(urls) { group.addTask { _ = await ImageCache.shared.image(for: url) } }
                     }

@@ -140,9 +140,13 @@ struct AugmentsPanel: View {
     /// scores: the top scores mostly sit one tier down. It still sorts first, so the list leads with what players take.
     /// Rows without a tier or score go last, and rows whose name is blank (OP.GG has some) are dropped.
     static func ranked(_ augments: [AramAugment]) -> [AramAugment] {
-        augments.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.sorted {
-            ($0.tier ?? .max, -($0.performance ?? -.infinity), -($0.popularity ?? 0))
-                < ($1.tier ?? .max, -($1.performance ?? -.infinity), -($1.popularity ?? 0))
+        let named = augments.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return named.sorted { a, b in
+            let tierA = a.tier ?? Int.max, tierB = b.tier ?? Int.max
+            if tierA != tierB { return tierA < tierB }
+            let scoreA = a.performance ?? -Double.infinity, scoreB = b.performance ?? -Double.infinity
+            if scoreA != scoreB { return scoreA > scoreB }
+            return (a.popularity ?? 0) > (b.popularity ?? 0)
         }
     }
 

@@ -133,10 +133,11 @@ extension SnapshotHooks {
             navigation.showInspector = true
             await store.loadDetail(first.gameId)
             let dragon = DataDragon.shared
-            let urls = store.games.flatMap { $0.me.items }.compactMap { dragon.itemIcon($0) }
-                + store.games.compactMap { dragon.championIcon($0.me.championId) }
-                + (store.details[first.gameId]?.value?.players ?? []).compactMap { dragon.championIcon($0.championId) }
-                + [dragon.profileIcon(lookup.foundProfile?.summoner?.profileIconId)].compactMap { $0 }
+            let players = store.details[first.gameId]?.value?.players ?? []
+            var urls: [URL] = store.games.flatMap(\.me.items).compactMap { dragon.itemIcon($0) }
+            urls += store.games.compactMap { dragon.championIcon($0.me.championId) }
+            urls += players.compactMap { dragon.championIcon($0.championId) }
+            if let icon = dragon.profileIcon(lookup.foundProfile?.summoner?.profileIconId) { urls.append(icon) }
             await withTaskGroup(of: Void.self) { group in
                 for url in Set(urls) { group.addTask { _ = await ImageCache.shared.image(for: url) } }
             }

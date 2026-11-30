@@ -505,9 +505,10 @@ final class GameMonitor {
 
         let actions = (session.actions ?? []).joined().compactMap(\.value)
         let lockedCells = Set(actions.filter { $0.type == "pick" && $0.completed == true }.compactMap(\.actorCellId))
-        let bans = Set(actions.filter { $0.type == "ban" && $0.completed == true }.compactMap { $0.championId.nonZero })
-            .union((session.bans?.myTeamBans ?? []) + (session.bans?.theirTeamBans ?? []))
-            .subtracting([0])
+        var bans = Set(actions.filter { $0.type == "ban" && $0.completed == true }.compactMap { $0.championId.nonZero })
+        bans.formUnion(session.bans?.myTeamBans ?? [])
+        bans.formUnion(session.bans?.theirTeamBans ?? [])
+        bans.remove(0)
         if bans != bannedChampions { bannedChampions = bans }
 
         let slots = (session.myTeam ?? []).enumerated().map { index, player in
