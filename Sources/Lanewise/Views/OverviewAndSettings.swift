@@ -509,7 +509,7 @@ struct ReleaseNotesView: View {
             "Top players' builds count jungle camps, so a jungler's CS is right",
             "⌃⇧D and ⌃⇧N mark a Dragon or Baron only when its row says Up, like a click on it, and pressing again takes the mark back",
             "Match History keeps the games it has loaded when it refreshes and when League is closed",
-            "Builds stay on screen while they are refreshed, and if OP.GG can't be reached",
+            "Builds stay on screen while they are refreshed. If OP.GG can't be reached, the builds it gave earlier are used, and a request that didn't get through is tried once more",
             "Teamfight Tactics games are left alone: no overlay, no requests",
             "Champion, item, rune and spell data is kept on this Mac: Lanewise starts faster, works when it opens at login before the network is up, and tries again if the download fails",
             "Builds from source with Xcode 16",

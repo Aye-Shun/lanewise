@@ -27,13 +27,24 @@ actor OPGGClient {
         }
     }
 
-    private let endpoint = URL(string: "https://mcp-api.op.gg/mcp")!
+    private let endpoint: URL
     private let ttl: TimeInterval = 6 * 3600
     /// Responses by cache key, each with the longest age it may be served at. Expired entries are dropped
     /// whenever another one is added, so the dictionary can't grow without bound.
     private var memory: [String: (date: Date, maxAge: TimeInterval, data: Data)] = [:]
-    private var inFlight: [String: Task<Data, Error>] = [:]
+    private var inFlight: [String: Task<Answer, Error>] = [:]
     private var requestID = 0
+
+    /// A tool's payload, and whether OP.GG just sent it (`fresh`) or it is one kept from before an outage.
+    private struct Answer: Sendable {
+        let data: Data
+        let fresh: Bool
+    }
+
+    /// OP.GG's endpoint; the `opgg-test` scene points a second client at an address nothing answers on.
+    init(endpoint: URL = URL(string: "https://mcp-api.op.gg/mcp")!) {
+        self.endpoint = endpoint
+    }
 
     /// Calls a tool and returns its payload as JSON data. OP.GG answers some tools in a compact
     /// "class notation" instead of JSON; that's converted so callers can always use Codable.
@@ -50,18 +61,60 @@ actor OPGGClient {
             remember(key, disk, maxAge: maxAge)
             return disk
         }
-        if let running = inFlight[key] { return try await running.value }
+        if let running = inFlight[key] { return try await running.value.data }
 
         requestID += 1
         let id = requestID
-        let task = Task { try await Self.perform(endpoint: endpoint, id: id, tool: tool, arguments: arguments, fields: fields) }
+        let endpoint = endpoint
+        let task = Task { () throws -> Answer in
+            do {
+                let data = try await Self.performWithRetry(endpoint: endpoint, id: id, tool: tool, arguments: arguments, fields: fields)
+                return Answer(data: data, fresh: true)
+            } catch {
+                // OP.GG couldn't be reached or didn't answer properly: the answer kept from last time (up to a week
+                // old; builds change with patches, not hours) beats none. It isn't kept again as if it were new.
+                if usesDisk, Self.isOutage(error), let kept = DiskCache.read(key: key, maxAge: .infinity) {
+                    return Answer(data: kept, fresh: false)
+                }
+                throw error
+            }
+        }
         inFlight[key] = task
         defer { inFlight[key] = nil }
 
-        let data = try await task.value
-        remember(key, data, maxAge: maxAge)
-        if usesDisk { DiskCache.write(key: key, data: data) }
-        return data
+        let answer = try await task.value
+        if answer.fresh {
+            remember(key, answer.data, maxAge: maxAge)
+            if usesDisk { DiskCache.write(key: key, data: answer.data) }
+        }
+        return answer.data
+    }
+
+    /// The request got no proper answer (no connection, a timeout, a server error), as opposed to one OP.GG
+    /// understood and turned down (an unknown player, arguments it rejects), which is an answer of its own.
+    private static func isOutage(_ error: Error) -> Bool {
+        switch error {
+        case OPGGError.notFound, OPGGError.invalidArguments: false
+        case is CancellationError: false
+        default: true
+        }
+    }
+
+    /// Connection failures worth one more try a moment later (a timeout already waited 25 seconds).
+    private static let retried: Set<URLError.Code> = [
+        .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet,
+        .secureConnectionFailed,
+    ]
+
+    /// One more try when the request didn't get through: lock-in imports the loadout once per champion, so a dropped
+    /// connection at that moment would otherwise cost the runes.
+    private static func performWithRetry(endpoint: URL, id: Int, tool: String, arguments: [String: OPArg], fields: [String]) async throws -> Data {
+        do {
+            return try await perform(endpoint: endpoint, id: id, tool: tool, arguments: arguments, fields: fields)
+        } catch let error as URLError where retried.contains(error.code) {
+            try await Task.sleep(for: .seconds(1))
+            return try await perform(endpoint: endpoint, id: id, tool: tool, arguments: arguments, fields: fields)
+        }
     }
 
     private func remember(_ key: String, _ data: Data, maxAge: TimeInterval) {
@@ -110,10 +163,13 @@ actor OPGGClient {
             return Data(trimmed.utf8)
         }
         let object = try ClassNotationParser.parse(trimmed)
+        // A sentence, a bare number or an out-of-range one isn't a payload, and JSONSerialization raises an exception
+        // for those (which ends the app) instead of throwing.
+        guard JSONSerialization.isValidJSONObject(object) else { throw OPGGError.badResponse }
         return try JSONSerialization.data(withJSONObject: object)
     }
 
-    private static func cacheKey(tool: String, arguments: [String: OPArg], fields: [String]) -> String {
+    static func cacheKey(tool: String, arguments: [String: OPArg], fields: [String]) -> String {
         let raw = tool + "|" + arguments.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.cacheText)" }.joined(separator: "&")
             + "|" + fields.joined(separator: ",")
         return SHA256.hash(data: Data(raw.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -189,7 +245,13 @@ enum DiskCache {
         try? data.write(to: url, options: .atomic)
     }
 
-    /// Deletes entries not written for `age` seconds; reads ignore them after 6 hours anyway.
+    /// Diagnostics: makes a kept answer look `seconds` old.
+    static func setAge(key: String, to seconds: TimeInterval) {
+        guard let url = directory?.appendingPathComponent(key + ".json") else { return }
+        try? FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-seconds)], ofItemAtPath: url.path)
+    }
+
+    /// Deletes entries not written for `age` seconds; reads ignore them after 6 hours unless OP.GG can't be reached.
     static func prune(olderThan age: TimeInterval) {
         guard let directory,
               let files = try? FileManager.default.contentsOfDirectory(
