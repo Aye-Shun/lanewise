@@ -69,18 +69,51 @@ final class DataDragon {
     private var spellsByID: [String: SummonerSpellInfo] = [:]
     private var championKeysByNormalizedName: [String: Int] = [:]
     private var isLoaded = false
+    /// A load under way; a second caller waits for it instead of starting another.
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var lastAttempt = Date.distantPast
+    /// Diagnostics only: read the copy kept on disk and never ask the CDN.
+    @ObservationIgnored private let offline: Bool
 
+    private static let retryAfter: TimeInterval = 15
+
+    init(offline: Bool = false) {
+        self.offline = offline
+    }
+
+    /// Loads the static data, once. It comes from Riot's CDN and is kept on disk (`StaticDataCache`), so a launch
+    /// without a connection still has the last patch's champions, items, runes and spells: Lanewise opens at login,
+    /// sometimes before the network is up, and without this data there are no names, builds or spell timers.
     func load() async {
         guard !isLoaded else { return }
-        if let versions = await Self.fetch("\(Self.base)/api/versions.json", as: [String].self),
-           let latest = versions.first {
-            version = latest
+        if let loading {
+            await loading.value
+            return
         }
-        let cdn = "\(Self.base)/cdn/\(version)/data/en_US"
-        async let champFile = Self.fetch("\(cdn)/champion.json", as: ChampionFile.self)
-        async let itemFile = Self.fetch("\(cdn)/item.json", as: ItemFile.self)
-        async let runeFile = Self.fetch("\(cdn)/runesReforged.json", as: [RuneTreeFile].self)
-        async let spellFile = Self.fetch("\(cdn)/summoner.json", as: SpellFile.self)
+        let task = Task { await self.loadNow() }
+        loading = task
+        await task.value
+        loading = nil
+    }
+
+    /// Tries again, without holding the caller up, when the load at launch came back incomplete (no network and
+    /// nothing on disk yet). The game monitor calls this on every poll; it asks at most every 15 seconds.
+    func retryIfNeeded() {
+        guard !isLoaded, loading == nil, Date().timeIntervalSince(lastAttempt) > Self.retryAfter else { return }
+        Task { await load() }
+    }
+
+    private func loadNow() async {
+        lastAttempt = Date()
+        // The newest patch, or the one kept on disk when the CDN can't be reached.
+        var latest: String?
+        if !offline { latest = await Self.fetch("\(Self.base)/api/versions.json", as: [String].self)?.first }
+        let patch = latest ?? StaticDataCache.version ?? version
+        if patch != version { version = patch }
+        async let champFile = Self.file("champion.json", patch: patch, offline: offline, as: ChampionFile.self)
+        async let itemFile = Self.file("item.json", patch: patch, offline: offline, as: ItemFile.self)
+        async let runeFile = Self.file("runesReforged.json", patch: patch, offline: offline, as: [RuneTreeFile].self)
+        async let spellFile = Self.file("summoner.json", patch: patch, offline: offline, as: SpellFile.self)
 
         if let file = await champFile {
             var byKey: [Int: ChampionInfo] = [:]
@@ -91,7 +124,7 @@ final class DataDragon {
                 byName[Self.normalize(entry.name)] = key
                 byName[Self.normalize(entry.id)] = key
             }
-            champions = byKey
+            if byKey != champions { champions = byKey }
             championKeysByNormalizedName = byName
         }
         if let file = await itemFile {
@@ -108,7 +141,7 @@ final class DataDragon {
                     onSummonersRift: (item.maps?["11"] ?? false) && (item.gold.purchasable ?? true)
                 )
             }
-            items = parsed
+            if parsed != items { items = parsed }
         }
         if let trees = await runeFile {
             var parsedRunes: [Int: RuneInfo] = [:]
@@ -127,8 +160,8 @@ final class DataDragon {
                     }
                 }
             }
-            runes = parsedRunes
-            runeTrees = parsedTrees
+            if parsedRunes != runes { runes = parsedRunes }
+            if parsedTrees != runeTrees { runeTrees = parsedTrees }
         }
         if let file = await spellFile {
             var byKey: [Int: SummonerSpellInfo] = [:]
@@ -139,10 +172,12 @@ final class DataDragon {
                 byKey[key] = info
                 byID[spell.id] = info
             }
-            spellsByKey = byKey
+            if byKey != spellsByKey { spellsByKey = byKey }
             spellsByID = byID
         }
-        isLoaded = !champions.isEmpty && !items.isEmpty
+        isLoaded = !champions.isEmpty && !items.isEmpty && !runes.isEmpty && !spellsByKey.isEmpty
+        // Everything is in: this patch is the one to start from next time, and the older ones can go.
+        if isLoaded, StaticDataCache.version != patch { StaticDataCache.keepOnly(patch) }
     }
 
     // MARK: Champions
@@ -244,9 +279,30 @@ final class DataDragon {
     }
 
     private static func fetch<T: Decodable>(_ url: String, as type: T.Type) async -> T? {
-        guard let url = URL(string: url),
-              let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+        guard let data = await download(url) else { return nil }
         return try? JSONDecoder().decode(T.self, from: data)
+    }
+
+    /// A short timeout: the first poll of the League client waits for this at launch.
+    private static func download(_ url: String) async -> Data? {
+        guard let url = URL(string: url) else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return data
+    }
+
+    /// One data file of a patch. A patch's files never change, so the copy kept on disk is read when there is one
+    /// (a launch then asks the CDN for the patch number only); otherwise it is downloaded and kept.
+    private static func file<T: Decodable>(_ name: String, patch: String, offline: Bool, as type: T.Type) async -> T? {
+        if let kept = StaticDataCache.read(name, patch: patch), let value = try? JSONDecoder().decode(T.self, from: kept) {
+            return value
+        }
+        guard !offline, let data = await download("\(base)/cdn/\(patch)/data/en_US/\(name)"),
+              let value = try? JSONDecoder().decode(T.self, from: data) else { return nil }
+        StaticDataCache.write(name, data, patch: patch)
+        return value
     }
 
     private struct ChampionFile: Decodable {
@@ -298,6 +354,51 @@ final class DataDragon {
             var name: String
             var cooldown: [Double]
         }
+    }
+}
+
+/// Data Dragon's data files as last downloaded, in Lanewise's caches folder: `ddragon/<patch>/<file>`, and a `current`
+/// file that names the patch whose files all loaded. Nothing personal is in them (champions, items, runes, spells).
+enum StaticDataCache {
+    private static var directory: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Lanewise/ddragon", isDirectory: true)
+    }
+
+    /// The patch that loaded completely last time.
+    static var version: String? {
+        guard let url = directory?.appendingPathComponent("current"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let patch = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return isPatch(patch) ? patch : nil
+    }
+
+    static func read(_ name: String, patch: String) -> Data? {
+        guard isPatch(patch), let directory else { return nil }
+        return try? Data(contentsOf: directory.appendingPathComponent(patch).appendingPathComponent(name))
+    }
+
+    static func write(_ name: String, _ data: Data, patch: String) {
+        guard isPatch(patch), let directory else { return }
+        let folder = directory.appendingPathComponent(patch, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: folder.appendingPathComponent(name), options: .atomic)
+    }
+
+    /// `patch` loaded completely: it is the one to start from next time, and the other patches' files are removed.
+    static func keepOnly(_ patch: String) {
+        guard isPatch(patch), let directory else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? Data(patch.utf8).write(to: directory.appendingPathComponent("current"), options: .atomic)
+        let entries = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for url in entries where url.lastPathComponent != patch && url.lastPathComponent != "current" {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// A patch number is digits and dots ("16.23.1"). It comes from the CDN and names a folder, so nothing else is used.
+    private static func isPatch(_ text: String) -> Bool {
+        !text.isEmpty && !text.hasPrefix(".") && !text.contains("..") && text.allSatisfy { $0.isASCII && ($0.isNumber || $0 == ".") }
     }
 }
 

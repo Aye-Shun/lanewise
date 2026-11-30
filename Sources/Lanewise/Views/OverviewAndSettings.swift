@@ -511,6 +511,7 @@ struct ReleaseNotesView: View {
             "Match History keeps the games it has loaded when it refreshes and when League is closed",
             "Builds stay on screen while they are refreshed, and if OP.GG can't be reached",
             "Teamfight Tactics games are left alone: no overlay, no requests",
+            "Champion, item, rune and spell data is kept on this Mac: Lanewise starts faster, works when it opens at login before the network is up, and tries again if the download fails",
             "Builds from source with Xcode 16",
         ]),
         ("1.2", [

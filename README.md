@@ -199,7 +199,7 @@ afterwards. You can turn them off in Settings → Overlay → *Objectives*.
 | League client local API (127.0.0.1) | Your account, rank, region, owned champions, friends (only to recognize duo partners in your own games), champ select, the game's players, match history, mastery and player lookups. Found through the client's lockfile, or its process arguments if League is installed outside /Applications. No API key. |
 | Live Client Data API (127.0.0.1:2999) | Riot's official in-game API: the clock, scores, items, summoner spells, runes and the event feed (kills, Dragon, Baron, towers, inhibitors). |
 | [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta, ARAM Mayhem augments and top players' recent builds. Champion names, roles, the game mode and your rank tier are sent, and for top players' builds the region you pick in Settings and then the Riot IDs of the public champion leaderboard's top players (nobody from your games). The Riot ID and region you search are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours. |
-| [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | Champion, item, rune and summoner spell data and icons. |
+| [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | Champion, item, rune and summoner spell data and icons. The data files of the current patch are kept on this Mac (in its caches folder), so Lanewise still has them when it opens at login before the network is up; a launch only asks for the patch number. |
 | [CommunityDragon](https://communitydragon.org) | Icons for rune stat shards, which Data Dragon doesn't include. |
 | Discord app (local socket on this Mac) | Rich Presence, only if you turn on Discord status: your champion, mode and game time, sent to the Discord app running on this Mac and nowhere else. |
 
@@ -215,7 +215,8 @@ newest 300 games, for the session and Progress) in `~/Library/Application Suppor
 slows to every 3–4 seconds outside ready checks, champ select and games; the Tab-key check and the
 in-game hotkeys run only during games; objective timers and game events ride on the existing in-game
 poll; the session, break reminder and Discord status update when a game ends or the game phase changes,
-with no polling of their own; overlay windows are released after each game; and build data is cached on disk.
+with no polling of their own; overlay windows are released after each game; and build data and Riot's static data
+are cached on disk.
 
 ## Build from source
 

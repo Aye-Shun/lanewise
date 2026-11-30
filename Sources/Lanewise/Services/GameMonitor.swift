@@ -374,6 +374,9 @@ final class GameMonitor {
     // MARK: - Polling
 
     private func tick() async {
+        // Riot's static data is loaded at launch; when that came back incomplete (no network yet right after login)
+        // it is tried again here, in the background.
+        DataDragon.shared.retryIfNeeded()
         if client == nil, !(await connect()) { return }
         guard let client else { return }
 

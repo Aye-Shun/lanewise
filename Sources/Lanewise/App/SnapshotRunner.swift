@@ -69,6 +69,7 @@ enum SnapshotRunner {
             SnapshotHooks.pickBoardSort = sort.flatMap(PickBoardSort.init(rawValue:))
             monitor.enterDemo(Self.stage(scene), mode: Self.mode(scene))
             if scene == "decode-test" {
+                await Self.staticDataTest()
                 Self.decodeTest()
                 return
             }
@@ -447,6 +448,20 @@ extension SnapshotRunner.Delegate {
 
         let realAfter = realFile.flatMap { try? Data(contentsOf: $0) }
         check("real session.json", realBefore == realAfter, realBefore == nil && realAfter == nil ? "none exists, and the preview didn't create one" : "unchanged by the preview")
+    }
+
+    /// Diagnostic: the static data just loaded was kept on disk, and loads again from there alone, as at a login
+    /// before the network is up.
+    @MainActor
+    static func staticDataTest() async {
+        let live = DataDragon.shared
+        let kept = DataDragon(offline: true)
+        await kept.load()
+        let same = kept.version == live.version && kept.champions == live.champions && kept.items == live.items
+            && kept.runes == live.runes && kept.runeTrees == live.runeTrees && kept.spellsByKey == live.spellsByKey
+        let ok = !live.champions.isEmpty && same && kept.champion(named: "Lee Sin")?.key == 64
+        print("\(ok ? "ok  " : "FAIL") static data kept on disk: patch \(kept.version) read back without the CDN: \(kept.champions.count) champions, "
+              + "\(kept.items.count) items, \(kept.runes.count) runes, \(kept.spellsByKey.count) spells (the same as loaded: \(same))")
     }
 
     /// Diagnostic: the sample payloads in `Fixtures` decode, and the preview's event log is filled.

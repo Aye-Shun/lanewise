@@ -167,6 +167,9 @@ final class MetaStore {
     }
 
     func ensureLaneMeta() async {
+        // The rows are matched to champions by name: without the static data they would all be dropped, and the empty
+        // result kept for six hours.
+        guard !DataDragon.shared.champions.isEmpty else { return }
         if let requested = laneMetaRequested, Date().timeIntervalSince(requested) < Self.maxAge { return }
         if let failed = laneMetaFailedAt, Date().timeIntervalSince(failed) < Self.retryAfter { return }
         laneMetaRequested = Date()
