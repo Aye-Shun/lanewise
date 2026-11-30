@@ -3,12 +3,23 @@ import Foundation
 /// Features are gated per mode so the app never shows a misleading number
 /// (e.g. lane CS targets in ARAM, or gold in Arena where augments distort it).
 enum GameMode: String {
-    case summonersRift, flex, aram, aramMayhem, urf, nexusBlitz, arena, unsupported
+    case summonersRift, flex, aram, aramMayhem, urf, nexusBlitz, arena, tft, unsupported
 
     /// Rotating modes that don't play like normal Summoner's Rift.
     private static let rotatingQueues: Set<Int> = [72, 73, 75, 76, 78, 83, 98, 310, 313, 317, 318, 325, 920, 1020, 1400]
 
+    /// Teamfight Tactics queues (normal, ranked, Hyper Roll, Double Up, the tutorial and the revival and event queues).
+    /// It runs through the same client and the same game phases, but it isn't League: nothing in the app applies to it.
+    private static let tftQueues: Set<Int> = [1090, 1100, 1110, 1111, 1130, 1150, 1160, 1170, 1180, 1190, 1200, 1210, 1220,
+                                              6000, 6100, 6110, 6120]
+    /// Convergence, the Teamfight Tactics map.
+    private static let tftMap = 22
+
     init(mapId: Int?, queueId: Int?) {
+        if mapId == Self.tftMap || queueId.map(Self.tftQueues.contains) == true {
+            self = .tft
+            return
+        }
         // The queue decides first: Flex, Mayhem, URF and Nexus Blitz share maps with other modes.
         switch queueId {
         case 1700, 1710: self = .arena; return
@@ -42,7 +53,7 @@ enum GameMode: String {
         case .aram, .aramMayhem: "aram"
         case .urf: "urf"
         case .nexusBlitz: "nexus_blitz"
-        case .arena, .unsupported: nil
+        case .arena, .tft, .unsupported: nil
         }
     }
 
@@ -69,11 +80,12 @@ enum GameMode: String {
         case .urf: "URF"
         case .nexusBlitz: "Nexus Blitz"
         case .arena: "Arena"
+        case .tft: "Teamfight Tactics"
         case .unsupported: "Rotating mode"
         }
     }
 
-    var showsGold: Bool { self != .arena }
+    var showsGold: Bool { self != .arena && self != .tft }
     var showsCooldowns: Bool { isRift }
     var showsBuilds: Bool { metaMode != nil }
 }

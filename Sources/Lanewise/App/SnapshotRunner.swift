@@ -340,8 +340,8 @@ extension SnapshotRunner.Delegate {
     /// Diagnostic: the queue-to-mode table.
     @MainActor
     static func modeTest() {
-        for queue in [400, 420, 430, 440, 450, 480, 490, 700, 900, 1010, 1300, 1700, 1900, 2400] {
-            let map = [450, 2400].contains(queue) ? 12 : queue == 1700 ? 30 : 11
+        for queue in [400, 420, 430, 440, 450, 480, 490, 700, 900, 1010, 1100, 1300, 1700, 1900, 2400] {
+            let map = [450, 2400].contains(queue) ? 12 : queue == 1700 ? 30 : queue == 1100 ? 22 : 11
             let mode = GameMode(mapId: map, queueId: queue)
             print("queue \(queue) (map \(map)): \(mode.rawValue), metaMode \(mode.metaMode ?? "nil"), position \(mode.metaPositionArgument(.mid)), isRift \(mode.isRift), isAram \(mode.isAram), hasAugments \(mode.hasAugments)")
         }
@@ -573,6 +573,29 @@ extension SnapshotRunner.Delegate {
         check("tier for other players' champions", others == ["nil", "nil", "all", "all", "all"]
                 && MetaStore.championKey(103, .mid, .summonersRift, sample: .other) != MetaStore.championKey(103, .mid, .summonersRift),
               others.joined(separator: ","))
+
+        // OP.GG names champions by display name in UPPER_SNAKE_CASE; its matchup guide and leaderboard reject asset ids (LEESIN, MONKEYKING).
+        let dragon = DataDragon.shared
+        let opggNames = ["Lee Sin", "Wukong", "Nunu & Willump", "Dr. Mundo", "Kai'Sa", "Jarvan IV", "Ahri"].map { dragon.champion(named: $0)?.opggName ?? "?" }
+        let plainNames = dragon.champions.values.allSatisfy { info in
+            !info.opggName.isEmpty && info.opggName.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+        }
+        check("OP.GG champion names", opggNames == ["LEE_SIN", "WUKONG", "NUNU_WILLUMP", "DR_MUNDO", "KAISA", "JARVAN_IV", "AHRI"] && plainNames,
+              opggNames.joined(separator: ", ") + "; all \(dragon.champions.count) names are letters, digits and underscores: \(plainNames)")
+
+        // Damage types where the class tags mislead: an AP assassin doesn't add physical damage.
+        func championKey(_ name: String) -> Int { dragon.champion(named: name)?.key ?? 0 }
+        let physicalTeam = TeamComposition(champions: ["Zed", "Talon", "Jinx"].map(championKey), damageTypes: [:])
+        let fizzReasons = physicalTeam.fit(adding: championKey("Fizz")).1
+        let magicTeam = TeamComposition(champions: ["Fizz", "Akali", "Gwen", "Teemo"].map(championKey), damageTypes: [:])
+        check("damage type estimates", fizzReasons.contains("Adds magic damage") && magicTeam.apShare == 1 && physicalTeam.adShare == 1
+                && TeamComposition.estimatedType(tags: ["Assassin", "Fighter"]) == .ad,
+              "Fizz next to three AD champions: \(fizzReasons.joined(separator: ", ")); Fizz, Akali, Gwen and Teemo are \(Format.percent(magicTeam.apShare)) magic damage")
+
+        // Teamfight Tactics isn't League: its map or queue makes a mode of its own, with no builds.
+        let tftModes = [GameMode(mapId: 22, queueId: 1100), GameMode(mapId: 22, queueId: nil), GameMode(mapId: nil, queueId: 1090), GameMode(mapId: 11, queueId: 420)]
+        check("Teamfight Tactics", tftModes == [.tft, .tft, .tft, .summonersRift] && GameMode.tft.metaMode == nil && !GameMode.tft.isRift && !GameMode.tft.showsGold,
+              tftModes.map(\.rawValue).joined(separator: ", "))
 
         // Lane prediction: with all five picks in, the last enemy takes the last lane even when the lane meta lists no rate for it.
         let rates: [Int: [MetaPosition: Double]] = [1: [.top: 0.9], 2: [.jungle: 0.9], 3: [.adc: 0.9], 4: [.support: 0.9], 5: [.top: 0.2]]

@@ -42,6 +42,8 @@ final class MetaStore {
     private var failedAt: [String: Date] = [:]
     /// Modes OP.GG rejected (the key is `metaMode`), and when.
     private var unavailableModes: [String: Date] = [:]
+    /// Champion entries being fetched again because they went stale; their old data stays up meanwhile.
+    private var refreshing: Set<String> = []
     private static let maxAge: TimeInterval = 6 * 3600
     private static let retryAfter: TimeInterval = 120
     private static let unavailableFor: TimeInterval = 30 * 60
@@ -112,10 +114,16 @@ final class MetaStore {
             return
         }
         let stale = loadedAt[key].map { Date().timeIntervalSince($0) > Self.maxAge } ?? false
-        guard champions[key] == nil || stale || canRetry(champions[key], key) else { return }
+        let failedLately = failedAt[key].map { Date().timeIntervalSince($0) <= Self.retryAfter } ?? false
+        let refreshDue = stale && !failedLately && !refreshing.contains(key)
+        guard champions[key] == nil || refreshDue || canRetry(champions[key], key) else { return }
         guard let info = DataDragon.shared.champion(champion) else { return }
 
-        champions[key] = .loading
+        // Data that has only gone stale (6 hours) stays on screen while it is fetched again, and afterwards if OP.GG
+        // can't be reached: an old build mid-game beats a spinner or an error where Next Item was.
+        let previous = champions[key]?.value
+        if previous == nil { champions[key] = .loading } else { refreshing.insert(key) }
+        defer { refreshing.remove(key) }
         do {
             func fetch(_ tier: String?) async throws -> OPAnalysisData {
                 var arguments: [String: OPArg] = [
@@ -146,14 +154,14 @@ final class MetaStore {
             loadedAt[key] = Date()
             failedAt[key] = nil
         } catch is CancellationError {
-            champions[key] = nil
+            if previous == nil { champions[key] = nil }
         } catch OPGGClient.OPGGError.invalidArguments where !mode.hasRoles {
             // OP.GG refuses every position for these modes. Elsewhere one rejected request is only that request's failure.
             unavailableModes[modeName] = Date()
             champions[key] = .failed(Self.unavailableMessage(mode))
             failedAt[key] = Date()
         } catch {
-            champions[key] = .failed(error.localizedDescription)
+            if previous == nil { champions[key] = .failed(error.localizedDescription) }
             failedAt[key] = Date()
         }
     }

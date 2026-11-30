@@ -7,8 +7,18 @@ struct ChampionInfo: Hashable {
     let name: String    // display name, e.g. "Wukong"
     let tags: [String]  // "Mage", "Tank", ...
 
-    /// OP.GG accepts the asset id in upper case (AHRI, MONKEYKING, KAISA).
-    var opggName: String { id.uppercased() }
+    /// OP.GG's name for the champion: the display name in UPPER_SNAKE_CASE, without apostrophes or periods (AHRI,
+    /// KAISA, LEE_SIN, DR_MUNDO, WUKONG, NUNU_WILLUMP). For all but a dozen champions that is the asset id in upper
+    /// case, which is what this used to send; the lane matchup guide and the champion leaderboard reject the asset id
+    /// for those dozen (LEESIN, MONKEYKING, TWISTEDFATE, ...), so their matchup cards and top players' builds failed.
+    var opggName: String { Self.opggName(displayName: name) }
+
+    static func opggName(displayName: String) -> String {
+        displayName.uppercased()
+            .filter { !"'’.".contains($0) }
+            .split { !($0.isLetter || $0.isNumber) }
+            .joined(separator: "_")
+    }
 }
 
 struct ItemInfo: Hashable {

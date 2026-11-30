@@ -147,9 +147,26 @@ final class LiveEventLog {
         }
     }
 
-    /// ⌃⇧B: a moment to look back at in the timeline.
+    /// ⌃⇧B: a moment to look back at in the timeline. Nothing before the game's live data is in (the loading
+    /// screen has no clock, and the log may still be the last game's).
     func addBookmark() {
+        guard GameMonitor.shared.live != nil else { return }
         mark(.bookmark, at: GameMonitor.shared.estimatedGameTime())
+    }
+
+    /// ⌃⇧D and ⌃⇧N: the same as a click on the Dragon (or Elder Dragon) or Baron row, so a key pressed while a kill
+    /// the feed announced is still counting down changes nothing, and pressing it again takes your mark back.
+    func toggleObjectiveMark(baron: Bool) {
+        let monitor = GameMonitor.shared
+        guard monitor.live != nil else { return }
+        let now = monitor.estimatedGameTime()
+        let timers = ObjectiveTimers.compute(entries, now: now, mode: monitor.gameMode)
+        guard let timer = timers.first(where: { baron ? $0.kind == .baron : ($0.kind == .dragon || $0.kind == .elder) }) else { return }
+        switch ObjectiveTimers.markAction(for: timer, now: now) {
+        case .mark(let kind)?: mark(kind, at: now)
+        case .unmark(let id)?: unmark(id)
+        case nil: break
+        }
     }
 
     /// Records something you saw, in game seconds (a Dragon or Baron kill, or a bookmark). Returns its id.

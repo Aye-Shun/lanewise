@@ -43,11 +43,30 @@ struct TeamComposition {
 
     @MainActor
     private static func estimatedType(_ key: Int) -> DamageType {
-        let tags = DataDragon.shared.champion(key)?.tags ?? []
+        let info = DataDragon.shared.champion(key)
+        if let id = info?.id, let known = damageOverrides[id] { return known }
+        return estimatedType(tags: info?.tags ?? [])
+    }
+
+    /// The damage type the class tags suggest: mages deal magic damage, tanks and supports a mix, everyone else physical.
+    static func estimatedType(tags: [String]) -> DamageType {
         if tags.first == "Mage" || (tags.contains("Mage") && !tags.contains("Marksman")) { return .ap }
         if tags.first == "Tank" || tags.first == "Support" { return .hybrid }
         return .ad
     }
+
+    /// Champions (Data Dragon ids) whose class tags suggest the wrong damage type, with the one OP.GG lists for them:
+    /// AP assassins and fighters tagged like AD ones (the pick board said Fizz would add physical damage), tanks and
+    /// supports that deal magic damage, and a few that deal both. Checked against OP.GG on 2026-11-30 (patch 26.23).
+    /// Only the estimate reads it: a champion OP.GG has answered for uses that answer.
+    static let damageOverrides: [String: DamageType] = [
+        "Akali": .ap, "Diana": .ap, "Fizz": .ap, "Gwen": .ap, "Kayle": .ap, "Teemo": .ap,
+        "Alistar": .ap, "Amumu": .ap, "Braum": .ap, "Maokai": .ap, "Rakan": .ap, "Rell": .ap, "TahmKench": .ap,
+        "Thresh": .ap, "Zac": .ap,
+        "Ezreal": .hybrid, "Jax": .hybrid, "Kaisa": .hybrid, "KogMaw": .hybrid, "Shaco": .hybrid, "Shyvana": .hybrid,
+        "Udyr": .hybrid, "Varus": .hybrid, "Volibear": .hybrid, "Warwick": .hybrid,
+        "KSante": .ad, "Poppy": .ad, "Pyke": .ad, "Senna": .ad,
+    ]
 
     /// A Tank, or a Fighter (their first class tag in Data Dragon) that isn't also an Assassin or a Marksman: the
     /// champions that take the front of a fight, not the skirmishers (Yasuo, Viego) who dive in and out.

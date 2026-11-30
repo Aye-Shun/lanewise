@@ -72,8 +72,8 @@ final class HotKeys {
             add(kVK_ANSI_B) { LiveEventLog.shared.addBookmark() }
         }
         if wanted.objectives {
-            add(kVK_ANSI_D) { LiveEventLog.shared.mark(.dragon, at: GameMonitor.shared.estimatedGameTime()) }
-            add(kVK_ANSI_N) { LiveEventLog.shared.mark(.baron, at: GameMonitor.shared.estimatedGameTime()) }
+            add(kVK_ANSI_D) { LiveEventLog.shared.toggleObjectiveMark(baron: false) }
+            add(kVK_ANSI_N) { LiveEventLog.shared.toggleObjectiveMark(baron: true) }
         }
     }
 
