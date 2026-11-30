@@ -176,8 +176,9 @@ enum QueueNames {
         0: "Custom", 400: "Normal Draft", 420: "Ranked Solo/Duo", 430: "Normal Blind", 440: "Ranked Flex",
         450: "ARAM", 480: "Swiftplay", 490: "Quickplay", 700: "Clash", 720: "ARAM Clash",
         830: "Co-op vs. AI", 840: "Co-op vs. AI", 850: "Co-op vs. AI", 870: "Co-op vs. AI", 880: "Co-op vs. AI",
-        890: "Co-op vs. AI", 900: "ARURF", 1020: "One for All", 1300: "Nexus Blitz", 1700: "Arena", 1710: "Arena",
-        1900: "URF", 2400: "ARAM Mayhem",
+        890: "Co-op vs. AI", 900: "ARURF", 1010: "Snow ARURF", 1020: "One for All", 1300: "Nexus Blitz",
+        1400: "Ultimate Spellbook", 1700: "Arena", 1710: "Arena", 1900: "URF", 2300: "Brawl", 2400: "ARAM Mayhem",
+        3140: "Practice Tool",
     ]
 
     static func name(_ id: Int?, mode: String?) -> String {

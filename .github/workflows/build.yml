@@ -31,3 +31,25 @@ jobs:
           name: checks
           path: build/checks
           if-no-files-found: ignore
+
+  # The app as it would be released: universal, optimized, ad-hoc signed.
+  package:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Lanewise.app
+        run: UNIVERSAL=1 scripts/build-app.sh
+      - name: Check the app
+        run: |
+          codesign --verify --deep --strict build/Lanewise.app
+          lipo -archs build/Lanewise.app/Contents/MacOS/Lanewise
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/Lanewise.app/Contents/Info.plist
+      # Zipped here because an artifact doesn't keep the executable bit.
+      - name: Zip
+        run: ditto -c -k --keepParent build/Lanewise.app build/Lanewise.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lanewise
+          path: build/Lanewise.zip

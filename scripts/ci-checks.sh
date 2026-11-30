@@ -44,6 +44,10 @@ for scene in "${SCENES[@]}"; do
             echo "FAILED scene $scene ($appearance): exit status $status, $( [[ -s "$file" ]] && echo "image written" || echo "no image" )"
             tail -5 "$OUT/$scene-$appearance.log"
             failed=1
+        elif grep -E '^FAIL' "$OUT/$scene-$appearance.log" | grep -Ev "$ALLOWED" >/dev/null; then
+            # A few scenes print checks of their own while they render (tilt).
+            echo "FAILED scene $scene ($appearance):"; grep -E '^FAIL' "$OUT/$scene-$appearance.log" | grep -Ev "$ALLOWED"
+            failed=1
         else
             echo "rendered $scene ($appearance)"
         fi

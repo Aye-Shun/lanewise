@@ -503,6 +503,16 @@ struct PrivacySettings: View {
 
 struct ReleaseNotesView: View {
     private let releases: [(String, [String])] = [
+        ("1.2.1", [
+            "Lane matchup, the pick board's Matchup order and Top players' builds now work for Lee Sin, Master Yi, Xin Zhao, Jarvan IV, Wukong, Nunu, Miss Fortune, Twisted Fate, Dr. Mundo, Tahm Kench, Aurelion Sol and Renata Glasc, as your champion or your lane opponent. OP.GG wanted their names written another way",
+            "The pick board's Team fit no longer counts magic damage champions such as Fizz, Akali, Diana and Gwen as physical",
+            "Top players' builds count jungle camps, so a jungler's CS is right",
+            "⌃⇧D and ⌃⇧N mark a Dragon or Baron only when its row says Up, like a click on it, and pressing again takes the mark back",
+            "Match History keeps the games it has loaded when it refreshes and when League is closed",
+            "Builds stay on screen while they are refreshed, and if OP.GG can't be reached",
+            "Teamfight Tactics games are left alone: no overlay, no requests",
+            "Builds from source with Xcode 16",
+        ]),
         ("1.2", [
             "Lane matchup: how your champion fares against your lane opponent, with runes, items, spells and a tip, before the game starts",
             "Builds from your rank: runes, items and spells use games at your rank, widening when there are too few games: to Emerald and above if you're Emerald or higher, then to all ranks (below Emerald, straight to all ranks). Flex games use Flex data",

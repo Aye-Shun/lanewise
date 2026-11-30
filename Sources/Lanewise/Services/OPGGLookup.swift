@@ -87,7 +87,7 @@ enum OPGGLookup {
             let type = entry.gameType ?? ""
             // OP.GG's created_at is when the game ended; the app's createdAt is the start.
             return HistoryGame(gameId: gameId, createdAt: created.addingTimeInterval(-Double(seconds)), durationSeconds: seconds, queueId: queue(type), mapId: map(entry.gameMap),
-                               gameMode: type.isEmpty ? nil : type, me: me, endedInRemake: mine.stats?.result?.uppercased() == "REMAKE")
+                               gameMode: type.isEmpty ? nil : type, me: me, endedInRemake: isRemake(mine.stats?.result))
         }
         return (games.sorted { $0.createdAt > $1.createdAt }, references)
     }
@@ -172,9 +172,15 @@ enum OPGGLookup {
         switch name?.uppercased() {
         case "SUMMONERS_RIFT": 11
         case "HOWLING_ABYSS": 12
-        case "ARENA", "CHERRY": 30
+        case "ARENA", "ARENA_MAP_1", "CHERRY": 30
         default: nil
         }
+    }
+
+    /// A game nobody won. OP.GG's result for a remake is "UNKNOWN" (seen on games of a minute or two); "REMAKE" is
+    /// kept in case it names one outright.
+    private static func isRemake(_ result: String?) -> Bool {
+        ["UNKNOWN", "REMAKE"].contains(result?.uppercased() ?? "")
     }
 
     /// OP.GG's role names as the client's (TOP, JUNGLE, MIDDLE, BOTTOM, UTILITY).
