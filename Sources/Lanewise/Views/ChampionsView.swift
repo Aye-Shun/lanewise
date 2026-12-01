@@ -6,8 +6,6 @@ import SwiftUI
 struct ChampionsView: View {
     @Environment(MetaStore.self) private var store
     @Environment(Navigation.self) private var navigation
-    /// The tier list has been asked for at least once, so an empty list means it isn't available, not that it's loading.
-    @State private var checked = false
 
     static let listWidth: CGFloat = 360
     /// The tier list and every page here are ranked Solo/Duo on Summoner's Rift.
@@ -19,7 +17,7 @@ struct ChampionsView: View {
         // Nothing chosen yet: the page follows the top of the list (and a search's first match).
         let current = navigation.selectedChampion ?? rows.first.map { ChampionRef(champion: $0.champion, position: $0.position) }
         HStack(spacing: 0) {
-            TierListPane(rows: rows, current: current, checked: checked)
+            TierListPane(rows: rows, current: current)
                 .frame(width: Self.listWidth)
             Rectangle().fill(Palette.separator).frame(width: 1)
             Group {
@@ -40,7 +38,6 @@ struct ChampionsView: View {
         .task(id: DataDragon.shared.champions.isEmpty) {
             while !Task.isCancelled {
                 await store.ensureLaneMeta()
-                if !DataDragon.shared.champions.isEmpty { checked = true }
                 if !store.laneMeta.isEmpty { return }
                 try? await Task.sleep(for: .seconds(30))
             }
@@ -55,7 +52,6 @@ private struct TierListPane: View {
     @Environment(Navigation.self) private var navigation
     let rows: [LaneMetaEntry]
     let current: ChampionRef?
-    let checked: Bool
 
     var body: some View {
         @Bindable var navigation = navigation
@@ -143,7 +139,8 @@ private struct TierListPane: View {
         if rows.isEmpty {
             VStack(spacing: 8) {
                 if store.laneMeta.isEmpty {
-                    if checked {
+                    // Unavailable only once a try has failed; until then (another screen may be loading it) it's loading.
+                    if store.laneMetaFailed {
                         Image(systemName: "exclamationmark.circle").font(.system(size: 20)).foregroundStyle(Palette.secondaryLabel)
                         Text("The tier list isn't available right now. Lanewise keeps trying.")
                     } else {

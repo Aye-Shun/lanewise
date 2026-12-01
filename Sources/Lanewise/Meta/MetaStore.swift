@@ -196,6 +196,10 @@ final class MetaStore {
         primaryPositions = best.mapValues(\.0)
     }
 
+    /// The last try for the lane meta failed and there is none from before: it isn't loading, it's unavailable (and is
+    /// tried again after `retryAfter`).
+    var laneMetaFailed: Bool { laneMeta.isEmpty && laneMetaFailedAt != nil }
+
     func laneMetaEntry(_ champion: Int, _ position: MetaPosition) -> LaneMetaEntry? {
         laneMeta[position]?.first { $0.champion == champion }
     }
