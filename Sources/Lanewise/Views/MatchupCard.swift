@@ -41,6 +41,8 @@ struct MatchupCardSection: View {
                 // The guide is about 47 KB: not for every champion hovered past.
                 guard await monitor.settledOnPick() else { return }
                 await store.ensureMatchup(mine, opponent?.champion, opponent?.position)
+                // The opponent's own page, for what they usually build in this lane.
+                await store.ensureChampion(opponent?.champion, opponent?.position, monitor.gameMode, sample: .other)
             }
         }
     }
@@ -50,7 +52,12 @@ struct MatchupCardSection: View {
         let live = monitor.live != nil
         let isOpen = context == .draft || (expanded ?? !live)
 
-        InsetSection("Lane matchup", footer: isOpen ? "OP.GG's guide for this exact matchup. Not split by rank." : nil) {
+        // What the opponent's champion usually takes in this lane (everyone else's champion is the default sample).
+        let theirs = store.champion(opponent.champion, opponent.position, monitor.gameMode, sample: .other)?.value
+        let footer = "OP.GG's guide for this exact matchup, not split by rank."
+            + (theirs == nil ? "" : " Their build is the opponent's most common one in this lane, whoever they face.")
+
+        InsetSection("Lane matchup", footer: isOpen ? footer : nil) {
             let header = MatchupHeader(mine: mine, opponent: opponent, matchup: load?.value,
                                        collapsible: context == .gamePlan, isOpen: isOpen)
             if context == .gamePlan {
@@ -65,7 +72,7 @@ struct MatchupCardSection: View {
                 RowDivider(inset: 0)
                 switch load {
                 case .loaded(let matchup)?:
-                    MatchupBody(matchup: matchup, live: live)
+                    MatchupBody(matchup: matchup, live: live, opponentBuild: theirs)
                 case .failed(let message)?:
                     InsetRow { Text(message).sfont(13).foregroundStyle(Palette.secondaryLabel) }
                 default:
@@ -134,6 +141,8 @@ private struct MatchupBody: View {
     @Environment(\.overlayScale) private var scale
     let matchup: LaneMatchup
     let live: Bool
+    /// The opponent's champion in this lane, from OP.GG's page for it: what they usually build, not what they have.
+    var opponentBuild: ChampionMeta?
 
     var body: some View {
         let myName = DataDragon.shared.champion(matchup.myChampion)?.name ?? ""
@@ -159,6 +168,10 @@ private struct MatchupBody: View {
                 Spacer()
                 KeycapRow(keys: matchup.skillMaxOrder, spacing: 4)
             }
+        }
+        if let theirs = opponentBuild, !(theirs.core?.items ?? []).isEmpty {
+            RowDivider()
+            opponentRow(theirName, theirs)
         }
         // Advice: only before the game's live data starts (Draft, loading screen), never once the game is on.
         if !live, matchup.playStyle != nil || matchup.opponentTip != nil {
@@ -257,6 +270,35 @@ private struct MatchupBody: View {
             Spacer()
             record(win: OPStat.rate(win: spells.win, play: spells.play), games: spells.play)
         }
+    }
+
+    /// The opponent's usual keystone, core items and spells. A statistic about their champion, so it stays up in game.
+    private func opponentRow(_ theirName: String, _ meta: ChampionMeta) -> some View {
+        let items: [Int] = meta.core?.items ?? []
+        let spells: [Int] = meta.spells?.ids ?? []
+        let keystone: Int? = meta.runes?.keystone
+        var spoken: [String] = items.compactMap { DataDragon.shared.item($0)?.name }
+        if let keystone { spoken.insert(DataDragon.shared.runeName(keystone), at: 0) }
+        return InsetRow(minHeight: 44) {
+            label("Their build")
+            if let keystone {
+                RuneIcon(id: keystone, size: 26 * scale)
+                    .help("\(theirName)'s usual keystone: \(DataDragon.shared.runeName(keystone))")
+            }
+            HStack(spacing: 6) {
+                ForEach(Array(items.enumerated()), id: \.offset) { ItemIcon(id: $0.element, size: 26) }
+            }
+            if !spells.isEmpty {
+                HStack(spacing: 4) {
+                    ForEach(spells, id: \.self) { SpellIcon(spell: DataDragon.shared.spell($0), size: 20) }
+                }
+                .padding(.leading, 6 * scale)
+            }
+            Spacer()
+            record(win: meta.core?.winRate, games: meta.core?.play)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(theirName) usually builds \(spoken.joined(separator: ", "))")
     }
 
     private func record(win: Double?, games: Int?) -> some View {

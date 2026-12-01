@@ -169,7 +169,11 @@ private struct BestRow: View {
         }
         .padding(.horizontal, 10)
         .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .onTapGesture { Navigation.shared.showChampion(pick.champion, position: pick.role) }
+        .help("Click for its runes, build and matchups in Champions")
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 
     private var dash: some View { Text("—").foregroundStyle(Palette.tertiaryLabel) }
@@ -242,7 +246,11 @@ private struct StrongSection: View {
                             .foregroundStyle(Palette.secondaryLabel)
                     }
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { Navigation.shared.showChampion(pick.champion, position: pick.role) }
+                .help("Click for its runes, build and matchups in Champions")
                 .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
             }
         }
     }

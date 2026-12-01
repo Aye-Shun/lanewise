@@ -61,25 +61,32 @@ enum TierList {
     }
 
     /// The rows to show. With nothing typed: `position`'s list in the chosen order. With a search: the rows of every role
-    /// whose champion matches, names that start with it first, then each champion's most-played role first.
+    /// whose champion matches. Names that start with it come first, then the most played champions, and a champion's
+    /// roles stay together, most played first.
     static func rows(_ laneMeta: [MetaPosition: [LaneMetaEntry]], position: MetaPosition, sort: TierListSort,
                      query: String, name: (Int) -> String?) -> [LaneMetaEntry] {
         let wanted = searchKey(query)
         guard !wanted.isEmpty else { return ordered(laneMeta[position] ?? [], by: sort) }
         var matches: [(entry: LaneMetaEntry, starts: Bool)] = []
+        // A champion's games in its most-played role: what orders the champions.
+        var most: [Int: Int] = [:]
         for role in MetaPosition.allCases {
             for entry in laneMeta[role] ?? [] {
                 let key = searchKey(name(entry.champion) ?? "")
                 guard key.contains(wanted) else { continue }
                 matches.append((entry, key.hasPrefix(wanted)))
+                most[entry.champion] = max(most[entry.champion] ?? 0, entry.play ?? 0)
             }
         }
         let sorted = matches.sorted { first, second in
             if first.starts != second.starts { return first.starts }
-            let firstPlay = first.entry.play ?? 0
-            let secondPlay = second.entry.play ?? 0
-            if firstPlay != secondPlay { return firstPlay > secondPlay }
-            return first.entry.champion < second.entry.champion
+            if first.entry.champion != second.entry.champion {
+                let firstMost = most[first.entry.champion] ?? 0
+                let secondMost = most[second.entry.champion] ?? 0
+                if firstMost != secondMost { return firstMost > secondMost }
+                return first.entry.champion < second.entry.champion
+            }
+            return (first.entry.play ?? 0) > (second.entry.play ?? 0)
         }
         return sorted.map(\.entry)
     }

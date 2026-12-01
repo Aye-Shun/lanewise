@@ -64,6 +64,47 @@ struct NextItemPanel: View {
                     ForEach(Array(starter.items.enumerated()), id: \.offset) { ItemIcon(id: $0.element, size: 18, owned: owned.contains($0.element)) }
                 }
             }
+            SkillOrderRows(meta: meta)
+        }
+    }
+}
+
+/// Under the build: the skill to level next (OP.GG's order against the points the game reports) and the max order.
+/// The first row needs the live game; before it, only the max order shows.
+struct SkillOrderRows: View {
+    @Environment(GameMonitor.self) private var monitor
+    @Environment(\.overlayScale) private var scale
+    let meta: ChampionMeta
+
+    var body: some View {
+        let active = monitor.live?.activePlayer
+        let advice = SkillOrder.advice(order: meta.skillOrder, levels: active?.abilityLevels,
+                                       championLevel: active?.level ?? monitor.activeLivePlayer?.level,
+                                       championId: DataDragon.shared.champion(monitor.myChampionId)?.id)
+        if let advice {
+            HStack(spacing: 4 * scale) {
+                if !advice.now.isEmpty {
+                    Label("Level up", systemImage: "arrow.up.circle.fill")
+                        .sfont(11, .semibold)
+                        .foregroundStyle(Palette.positive)
+                    KeycapRow(keys: advice.now)
+                } else if let next = advice.next {
+                    Text("Next skill").sfont(10).foregroundStyle(Palette.secondaryLabel)
+                    Keycap(key: next)
+                    if let level = advice.nextLevel {
+                        Text("at level \(level)").sfont(10).foregroundStyle(Palette.secondaryLabel)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+        if !meta.skillMaxOrder.isEmpty {
+            HStack(spacing: 4 * scale) {
+                Text("Max").sfont(10).foregroundStyle(Palette.secondaryLabel)
+                KeycapRow(keys: meta.skillMaxOrder)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Max order: \(meta.skillMaxOrder.joined(separator: ", "))")
         }
     }
 }

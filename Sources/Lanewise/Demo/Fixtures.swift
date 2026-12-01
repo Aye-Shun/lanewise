@@ -7,7 +7,12 @@ enum Fixtures {
     /// `EventTime` and must be dropped without losing the rest.
     static let allGameData = #"""
     {
-      "activePlayer": {"riotId": "Moonlit Fox#NA1", "riotIdGameName": "Moonlit Fox", "summonerName": "Moonlit Fox", "level": 12, "currentGold": 850.5},
+      "activePlayer": {"riotId": "Moonlit Fox#NA1", "riotIdGameName": "Moonlit Fox", "summonerName": "Moonlit Fox", "level": 12, "currentGold": 850.5,
+                       "abilities": {"Passive": {"displayName": "Essence Theft", "id": "AhriPassive"},
+                                     "Q": {"abilityLevel": 5, "displayName": "Orb of Deception", "id": "AhriQ"},
+                                     "W": {"abilityLevel": 3, "displayName": "Fox-Fire", "id": "AhriW"},
+                                     "E": {"abilityLevel": 1, "displayName": "Charm", "id": "AhriE"},
+                                     "R": {"abilityLevel": 2, "displayName": "Spirit Rush", "id": "AhriR"}}},
       "allPlayers": [
         {"championName": "Ahri", "rawChampionName": "game_character_displayname_Ahri", "riotId": "Moonlit Fox#NA1",
          "riotIdGameName": "Moonlit Fox", "summonerName": "Moonlit Fox", "team": "ORDER", "level": 12, "position": "MIDDLE",

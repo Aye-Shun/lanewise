@@ -40,6 +40,9 @@ struct OverviewView: View {
                 if settings.bookmarkHotkey {
                     LabeledContent("Mark a moment on the timeline (in game)") { KeycapRow(keys: ["⌃", "⇧", "B"]) }
                 }
+                if settings.spellTimerHotkey {
+                    LabeledContent("Copy enemy spell timers for chat (in game)") { KeycapRow(keys: ["⌃", "⇧", "C"]) }
+                }
             }
 
             Section("Preview without a game") {
@@ -417,6 +420,13 @@ struct OverlaySettings: View {
                 Picker("Timer format", selection: $settings.cooldownFormat) {
                     ForEach(CooldownFormat.allCases) { Text($0.label).tag($0) }
                 }
+                Toggle(isOn: $settings.spellTimerHotkey) {
+                    HStack {
+                        Text("Copy enemy spell timers for chat")
+                        Spacer()
+                        KeycapRow(keys: ["⌃", "⇧", "C"])
+                    }
+                }
                 HStack {
                     Button(overlay.isMoveMode ? "Done Arranging" : "Arrange Tiles…") { overlay.isMoveMode.toggle() }
                     Button("Reset Positions") { overlay.resetPositions() }
@@ -424,7 +434,7 @@ struct OverlaySettings: View {
             } header: {
                 Text("Look")
             } footer: {
-                Text("Positions are remembered separately for Summoner's Rift, ARAM and Arena. For the most reliable overlay, set League to Borderless.")
+                Text("The shortcut works during a game: it copies the spells you marked that are still down and the game time each is back, like “Yasuo Flash 12:35”, ready to paste into team chat. Positions are remembered separately for Summoner's Rift, ARAM and Arena. For the most reliable overlay, set League to Borderless.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
         }
@@ -503,6 +513,14 @@ struct PrivacySettings: View {
 
 struct ReleaseNotesView: View {
     private let releases: [(String, [String])] = [
+        ("1.3", [
+            "Champions (⌘0): OP.GG's tier list for every role, with each champion's tier, win, pick and ban rate and how far it moved since last patch. Order it your way, or search every role at once",
+            "Open any champion from the list for its runes (with Apply to Client), spells, skill order, build and hardest matchups. It works with no game running, and without League for everything but Apply to Client",
+            "Next Item now also says which skill to level next, from OP.GG's order for your champion and the points the game reports, and Level up when a point is waiting",
+            "Lane matchup shows what your opponent usually builds: their keystone, core items and spells",
+            "⌃⇧C copies the enemy summoner spells you've timed, and when each is back, ready to paste into team chat. Game Plan has a button for it",
+            "Champion Pool: click a champion to open its page in Champions",
+        ]),
         ("1.2.1", [
             "Lane matchup, the pick board's Matchup order and Top players' builds now work for Lee Sin, Master Yi, Xin Zhao, Jarvan IV, Wukong, Nunu, Miss Fortune, Twisted Fate, Dr. Mundo, Tahm Kench, Aurelion Sol and Renata Glasc, as your champion or your lane opponent. OP.GG wanted their names written another way",
             "The pick board's Team fit no longer counts magic damage champions such as Fizz, Akali, Diana and Gwen as physical",

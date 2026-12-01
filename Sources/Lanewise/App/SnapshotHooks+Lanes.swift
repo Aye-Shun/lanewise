@@ -21,6 +21,16 @@ extension SnapshotHooks {
             }
         }
 
+        // The matchup card's row for what the lane opponent usually builds.
+        if let opponent = LanePrediction.laneOpponent(monitor, store) {
+            await store.ensureChampion(opponent.champion, opponent.position, monitor.gameMode, sample: .other)
+            if let theirs = store.champion(opponent.champion, opponent.position, monitor.gameMode, sample: .other)?.value {
+                urls += (theirs.core?.items ?? []).map { DataDragon.shared.itemIcon($0) }
+                urls += [theirs.runes?.keystone].compactMap { $0 }.map { DataDragon.shared.runeIcon($0) }
+                urls += (theirs.spells?.ids ?? []).map { DataDragon.shared.spellIcon(DataDragon.shared.spell($0)) }
+            }
+        }
+
         // Situational items: the options for each threat.
         if let mine = monitor.myChampionId, let meta = store.champion(mine, monitor.myPosition, monitor.gameMode)?.value {
             var types: [Int: DamageType] = [:]

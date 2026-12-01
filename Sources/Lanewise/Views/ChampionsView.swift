@@ -206,8 +206,10 @@ private struct TierRow: View {
                 .font(.numeral(12, .regular))
                 .foregroundStyle(Palette.secondaryLabel)
                 .frame(width: Self.rankWidth, alignment: .trailing)
-            MovementMark(movement: TierList.movement(entry))
-                .frame(width: Self.moveWidth, alignment: .leading)
+            // A champion that didn't move shows nothing here, and the column keeps its width.
+            Color.clear
+                .frame(width: Self.moveWidth, height: 1)
+                .overlay(alignment: .leading) { MovementMark(movement: TierList.movement(entry)).fixedSize() }
             Avatar(champion: entry.champion, size: 26)
             VStack(alignment: .leading, spacing: 0) {
                 Text(info?.name ?? "Champion").font(.system(size: 13, weight: selected ? .semibold : .regular)).lineLimit(1)

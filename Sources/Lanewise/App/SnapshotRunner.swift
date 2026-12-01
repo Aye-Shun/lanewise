@@ -286,7 +286,7 @@ enum SnapshotRunner {
             switch scene {
             case "settings":
                 view = AnyView(OverlaySettings().frame(width: 520))
-                size = CGSize(width: 520, height: 1500)
+                size = CGSize(width: 520, height: 1620)
             case "settings-general":
                 view = AnyView(GeneralSettings().frame(width: 520))
                 size = CGSize(width: 520, height: 1860)
@@ -344,6 +344,70 @@ extension SnapshotRunner.Delegate {
 
     static func mode(_ scene: String) -> GameMonitor.DemoMode {
         ["overlays-aram", "loading-aram"].contains(scene) ? .aramMayhem : .ranked
+    }
+
+    /// Diagnostic: the line ⌃⇧C copies for team chat, on a tracker of its own (the clipboard is never touched here).
+    @MainActor
+    static func spellTimerChatTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let sample: [CooldownTracker.Tracked] = [
+            .init(champion: "Yasuo", spell: "Flash", readyAt: 755.4), .init(champion: "Zed", spell: "Ignite", readyAt: 842),
+        ]
+        let line: String? = CooldownTracker.chatLine(sample)
+        check("spell timer chat line", line == "Yasuo Flash 12:35, Zed Ignite 14:02" && CooldownTracker.chatLine([]) == nil,
+              line ?? "nil")
+        // The preview's enemies: mark one spell each on two of them, the second one earlier.
+        let enemies: [LivePlayer] = (GameMonitor.shared.live?.allPlayers ?? []).filter { !$0.isBlueSide }
+        let tracker = CooldownTracker()
+        var marked = 0
+        for (index, start) in [(0, 100.0), (1, 40.0)] where index < enemies.count {
+            if let spell = DataDragon.shared.spell(live: enemies[index].summonerSpells?.summonerSpellOne) {
+                tracker.toggle(player: enemies[index], slot: 0, spell: spell, now: start)
+                marked += 1
+            }
+        }
+        let down: [CooldownTracker.Tracked] = tracker.tracked(enemies: enemies, now: 100)
+        let times: [Double] = down.map(\.readyAt)
+        let later: [CooldownTracker.Tracked] = tracker.tracked(enemies: enemies, now: 5000)
+        let orderOK: Bool = down.count == marked && marked == 2 && times == times.sorted() && later.isEmpty
+        check("spell timers down", orderOK,
+              "\(down.count) of \(marked) marked spells down at 1:40 (\(CooldownTracker.chatLine(down) ?? "none")), \(later.count) long after")
+    }
+
+    /// Diagnostic: the skill to level next, from an order of OP.GG's shape (15 levels) and the points the game reports.
+    static func skillOrderTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let order: [String] = "WQEQQRQWQWRWWEE".map { String($0) }
+        func advice(_ q: Int, _ w: Int, _ e: Int, _ r: Int, level: Int, champion: String = "Ahri") -> SkillOrder.Advice? {
+            SkillOrder.advice(order: order, levels: ["Q": q, "W": w, "E": e, "R": r], championLevel: level, championId: champion)
+        }
+        func text(_ advice: SkillOrder.Advice?) -> String {
+            guard let advice else { return "nothing" }
+            if !advice.now.isEmpty { return "level up \(advice.now.joined(separator: ", "))" }
+            return "next \(advice.next ?? "-") at \(advice.nextLevel ?? 0)"
+        }
+        let waiting = advice(5, 3, 1, 2, level: 12)
+        let onTrack = advice(5, 4, 1, 2, level: 12)
+        let start = advice(0, 0, 0, 0, level: 2)
+        let waitingOK: Bool = waiting?.now == ["W"] && waiting?.next == nil
+        let onTrackOK: Bool = onTrack?.now.isEmpty == true && onTrack?.next == "W" && onTrack?.nextLevel == 13
+        let startOK: Bool = start?.now == ["W", "Q"]
+        check("skill order", waitingOK && onTrackOK && startOK,
+              "a point waiting at 12: \(text(waiting)); all spent: \(text(onTrack)); two waiting at 2: \(text(start))")
+        // Q, E, Q where the order says W, Q, E: the missing W comes first.
+        let strayed = advice(2, 0, 1, 0, level: 3)
+        check("skill order after straying", strayed?.next == "W" && strayed?.nextLevel == 4, text(strayed))
+        // Elise starts with a point in R nobody spent; without allowing for it her first point would look spent.
+        let elise = advice(0, 0, 0, 1, level: 1, champion: "Elise")
+        let eliseSix = advice(3, 1, 1, 1, level: 6, champion: "Elise")
+        check("skill order innate ultimate", elise?.now == ["W"] && eliseSix?.now == ["R"], "Elise at 1: \(text(elise)); at 6: \(text(eliseSix))")
+        // Past the order (it ends at 15) the last points are forced, so nothing is said; nor without levels, or for Aphelios.
+        let past = advice(5, 5, 3, 2, level: 16)
+        let done = advice(5, 5, 5, 3, level: 18)
+        let unreported = SkillOrder.advice(order: order, levels: nil, championLevel: 5, championId: "Ahri")
+        let aphelios = advice(0, 0, 0, 0, level: 5, champion: "Aphelios")
+        let quiet: Bool = past == nil && done == nil && unreported == nil && aphelios == nil
+        check("skill order stays quiet", quiet, "at 16: \(text(past)), at 18: \(text(done)), no levels: \(text(unreported)), Aphelios: \(text(aphelios))")
     }
 
     /// Diagnostic: the Champions screen's list, from the lane meta fixture (mid: Ahri 1st, Yasuo 11th from 6th, Zed 15th
@@ -556,6 +620,9 @@ extension SnapshotRunner.Delegate {
             check("player names", names == [true, true, true] && me?.matches(name: "Windwall") == false, "\(names)")
             check("fields", live.gameData?.mapNumber == 11 && live.activePlayer?.level == 12 && live.activePlayer?.currentGold == 850.5,
                   "mapNumber \(live.gameData?.mapNumber ?? 0), level \(live.activePlayer?.level ?? 0), gold \(live.activePlayer?.currentGold ?? 0)")
+            let abilityLevels: [String: Int] = live.activePlayer?.abilityLevels ?? [:]
+            let expectedLevels: [String: Int] = ["Q": 5, "W": 3, "E": 1, "R": 2]
+            check("ability levels", abilityLevels == expectedLevels, "\(abilityLevels.sorted { $0.key < $1.key }.map { "\($0.key)\($0.value)" }.joined(separator: " ")) (the passive has no level)")
             let dragon = kept.first { $0.name == "DragonKill" }
             let turret = kept.first { $0.name == "TurretKilled" }
             check("event fields", dragon?.stolen == false && dragon?.dragonType == "Fire" && turret?.structure == "Turret_T2_C_05_A",
@@ -583,19 +650,23 @@ extension SnapshotRunner.Delegate {
         check("odd shapes", oddShapes == 3, "\(oddShapes) of 3 payloads with misshapen events or runes still decoded")
         // The newer fields read as missing when they have the wrong type; the older ones still decode.
         let oddFields = #"""
-        {"activePlayer": {"riotId": "A#1", "riotIdGameName": 5, "level": "12", "currentGold": "lots"},
+        {"activePlayer": {"riotId": "A#1", "riotIdGameName": 5, "level": "12", "currentGold": "lots",
+                          "abilities": {"Q": {"abilityLevel": 2}, "W": {"abilityLevel": "one"}, "E": 3, "R": {"abilityLevel": 0}}},
          "allPlayers": [{"championName": "Ahri", "team": "ORDER", "items": [], "scores": {}, "riotIdGameName": ["x"], "runes": 5}],
          "events": 7, "gameData": {"gameMode": "CLASSIC", "gameTime": 5.0, "mapNumber": "eleven"}}
         """#
         if let live = try? decoder.decode(LiveGameData.self, from: Data(oddFields.utf8)) {
             let player = live.allPlayers.first
             let missing = live.activePlayer?.riotIdGameName == nil && live.activePlayer?.level == nil && live.activePlayer?.currentGold == nil
+                && live.activePlayer?.abilityLevels == nil
                 && live.gameData?.mapNumber == nil && player?.riotIdGameName == nil && player?.runes?.keystone == nil && (live.events?.events ?? []).isEmpty
             check("odd field types", missing && live.activePlayer?.riotId == "A#1" && live.gameData?.gameTime == 5.0 && player?.championName == "Ahri",
-                  "level, gold, map number, game name and events read as missing and the runes as empty; riotId \(live.activePlayer?.riotId ?? "-"), time \(live.gameData?.gameTime ?? 0)")
+                  "level, gold, ability levels (two of four were readable), map number, game name and events read as missing and the runes as empty; riotId \(live.activePlayer?.riotId ?? "-"), time \(live.gameData?.gameTime ?? 0)")
         } else {
             check("odd field types", false, "did not decode")
         }
+        skillOrderTest()
+        spellTimerChatTest()
         // The first release's fields are still required: a player without a team fails the snapshot, as before.
         check("required fields", (try? decoder.decode(LiveGameData.self, from: Data(#"{"allPlayers": [{"championName": "Ahri", "items": [], "scores": {}}]}"#.utf8))) == nil,
               "a player without a team is rejected")
@@ -743,10 +814,10 @@ extension SnapshotRunner.Delegate {
         hotkeys.setInGameHotkeys(true)
         let held = hotkeys.inGameHotkeyCount
         hotkeys.setInGameHotkeys(false)
-        let expected = (settings.bookmarkHotkey ? 1 : 0) + (settings.objectiveHotkeys ? 2 : 0)
+        let expected = (settings.bookmarkHotkey ? 1 : 0) + (settings.objectiveHotkeys ? 2 : 0) + (settings.spellTimerHotkey ? 1 : 0)
         let registered = held == expected && hotkeys.inGameHotkeyCount == 0
         check("in-game hotkeys", registered,
-              "\(held) of \(expected) registered during a game, \(hotkeys.inGameHotkeyCount) after it" + (registered ? "" : " (another app may hold ⌃⇧B/D/N)"))
+              "\(held) of \(expected) registered during a game, \(hotkeys.inGameHotkeyCount) after it" + (registered ? "" : " (another app may hold ⌃⇧B/C/D/N)"))
 
         // Settings: the migration to version 4 adds the Objectives tile and leaves Augments off.
         let version = UserDefaults.standard.integer(forKey: "settingsVersion")

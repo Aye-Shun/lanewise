@@ -28,6 +28,8 @@ struct LiveGameData: Decodable {
         var summonerName: String?
         var level: Int?
         var currentGold: Double?
+        /// Points spent in Q, W, E and R, by key. nil unless the game reports all four.
+        var abilityLevels: [String: Int]?
     }
 
     struct Info: Decodable {
@@ -56,7 +58,12 @@ extension LiveGameData {
 }
 
 extension LiveGameData.ActivePlayer {
-    private enum CodingKeys: String, CodingKey { case riotId, riotIdGameName, summonerName, level, currentGold }
+    private enum CodingKeys: String, CodingKey { case riotId, riotIdGameName, summonerName, level, currentGold, abilities }
+
+    /// One entry of `abilities` ("Q", "W", "E", "R" and "Passive", which has no level).
+    private struct Ability: Decodable {
+        var abilityLevel: Int?
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -65,6 +72,14 @@ extension LiveGameData.ActivePlayer {
         riotIdGameName = try? c.decodeIfPresent(String.self, forKey: .riotIdGameName)
         level = try? c.decodeIfPresent(Int.self, forKey: .level)
         currentGold = try? c.decodeIfPresent(Double.self, forKey: .currentGold)
+        if let abilities = try? c.decodeIfPresent([String: Lossy<Ability>].self, forKey: .abilities) {
+            var levels: [String: Int] = [:]
+            for key in SkillOrder.keys {
+                if let level = abilities[key]?.value?.abilityLevel { levels[key] = level }
+            }
+            // Three of four would read as an unspent point that isn't there.
+            if levels.count == SkillOrder.keys.count { abilityLevels = levels }
+        }
     }
 }
 

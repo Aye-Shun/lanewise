@@ -184,7 +184,30 @@ struct SpellTimersPanel: View {
                         }
                     }
                     if !isHUD || overlay.isMoveMode {
-                        Text("Click a spell when you see it cast").sfont(10).foregroundStyle(Palette.secondaryLabel)
+                        Text(settings.spellTimerHotkey
+                             ? "Click a spell when you see it cast. ⌃⇧C copies the timers for team chat."
+                             : "Click a spell when you see it cast")
+                            .sfont(10)
+                            .foregroundStyle(Palette.secondaryLabel)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    // In the window there is room for a button; over the game the shortcut does it, so the tile never grows.
+                    if !isHUD, !CooldownTracker.shared.tracked(enemies: enemies, now: now).isEmpty {
+                        Button("Copy Timers for Chat") { CooldownTracker.shared.copyChatLine() }
+                            .controlSize(.small)
+                            .help("Copies the spells that are down and the game time each is back, to paste into team chat")
+                    }
+                }
+                // What the last copy did, for a moment, on top of the rows (so nothing moves).
+                .overlay {
+                    if let note = CooldownTracker.shared.copyNote(at: context.date) {
+                        Text(note)
+                            .sfont(11, .semibold)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8 * scale)
+                            .padding(.vertical, 4 * scale)
+                            .background(Color.black.opacity(0.85), in: Capsule())
+                            .accessibilityAddTraits(.updatesFrequently)
                     }
                 }
             }
