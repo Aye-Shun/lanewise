@@ -5,8 +5,8 @@ import SwiftUI
 /// UI without a running game: `Lanewise --snapshot out.png --scene draft`.
 ///
 /// Scenes: overview, history, history-detail, history-timeline, lookup, lookup-opgg, lookup-states, pool, progress,
-/// draft, pickboard, situational, probuilds, players, players-inspector, plan, plan-loading, scoreboard, settings,
-/// settings-general, overlays, overlays-aram, loading, loading-aram, menubar, tilt.
+/// champions, champions-search, draft, pickboard, situational, probuilds, players, players-inspector, plan,
+/// plan-loading, scoreboard, settings, settings-general, overlays, overlays-aram, loading, loading-aram, menubar, tilt.
 /// Diagnostics (they print instead of rendering): timer-test, tab-stress, window-sizing, objective-test,
 /// decode-test, opgg-test, mode-test, session-test, grade-test, discord-test, and lookup-test, which asks OP.GG about
 /// `--riot-id` only with `--live`.
@@ -160,6 +160,7 @@ enum SnapshotRunner {
             await SnapshotHooks.prepareHistory(scene)
             await SnapshotHooks.prepareProgress(scene)
             await SnapshotHooks.prepareMenuBar(scene)
+            await SnapshotHooks.prepareChampions(scene)
 
             if scene == "objective-test" {
                 await ObjectiveDiagnostics.run()
@@ -267,6 +268,9 @@ enum SnapshotRunner {
                 navigation.selection = .plan
                 size.height = 1000
             case "pool": navigation.selection = .pool
+            case "champions", "champions-search":
+                navigation.selection = .champions
+                size.height = 1180
             case "progress":
                 navigation.selection = .progress
                 size = CGSize(width: 1100, height: 1400)
@@ -340,6 +344,40 @@ extension SnapshotRunner.Delegate {
 
     static func mode(_ scene: String) -> GameMonitor.DemoMode {
         ["overlays-aram", "loading-aram"].contains(scene) ? .aramMayhem : .ranked
+    }
+
+    /// Diagnostic: the Champions screen's list, from the lane meta fixture (mid: Ahri 1st, Yasuo 11th from 6th, Zed 15th
+    /// from 14th; top: Darius).
+    @MainActor
+    static func tierListTest(_ lanes: [MetaPosition: [LaneMetaEntry]]) {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let name: (Int) -> String? = { DataDragon.shared.champion($0)?.name }
+        func names(_ sort: TierListSort, _ query: String, _ position: MetaPosition = .mid) -> [String] {
+            TierList.rows(lanes, position: position, sort: sort, query: query, name: name).map { name($0.champion) ?? "?" }
+        }
+        let byTier: [String] = names(.tier, "")
+        let byBan: [String] = names(.ban, "")
+        let byPick: [String] = names(.pick, "")
+        let tierOrder: [String] = ["Ahri", "Yasuo", "Zed"]
+        let banOrder: [String] = ["Zed", "Yasuo", "Ahri"]
+        let orderOK: Bool = byTier == tierOrder && byBan == banOrder && byPick == tierOrder
+        check("tier list order", orderOK, "tier \(byTier), ban \(byBan), pick \(byPick)")
+        let moves: [Int] = (lanes[.mid] ?? []).map { TierList.movement($0) ?? 0 }
+        let expectedMoves: [Int] = [0, -5, -1]
+        check("tier list movement", moves == expectedMoves, "\(moves) (Yasuo fell from 6th to 11th)")
+        // A search covers every role: names that start with it first, then the most played.
+        let everyRole: [String] = names(.tier, " A", .support)
+        let darius: [String] = names(.tier, "dar")
+        let nobody: [String] = names(.tier, "zzz")
+        let expectedEveryRole: [String] = ["Ahri", "Yasuo", "Darius"]
+        let punctuation: Bool = TierList.searchKey("Kai'Sa") == "kaisa" && TierList.searchKey("Nunu & Willump") == "nunuwillump"
+        let searchOK: Bool = everyRole == expectedEveryRole && darius == ["Darius"] && nobody.isEmpty && punctuation
+        check("tier list search", searchOK,
+              "“a” from Support finds \(everyRole), “dar” from Mid finds \(darius), punctuation ignored: \(punctuation)")
+        let ahri: Int = DataDragon.shared.champion(named: "Ahri")?.key ?? 0
+        let roles: [MetaPosition] = TierList.roles(of: ahri, in: lanes).map(\.position)
+        let rolesOK: Bool = roles == [MetaPosition.mid] && TierList.roles(of: -1, in: lanes).isEmpty
+        check("tier list roles", rolesOK, "Ahri is listed in \(roles.map(\.label))")
     }
 
     /// Diagnostic: the queue-to-mode table.
@@ -583,6 +621,7 @@ extension SnapshotRunner.Delegate {
             let mid = lanes[.mid] ?? []
             check("lane meta", (lanes[.top]?.count ?? 0) == 1 && mid.count == 3,
                   "top \(lanes[.top]?.count ?? 0), mid \(mid.count), Ahri tier \(mid.first?.tier ?? 0) role rate \(mid.first?.roleRate ?? 0), rip champions \(mid.filter(\.isRip).count)")
+            tierListTest(lanes)
         } else {
             check("lane meta", false, "did not decode")
         }

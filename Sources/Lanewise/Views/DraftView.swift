@@ -105,7 +105,7 @@ private struct YourPickSection: View {
 }
 
 /// Whose games the numbers above come from: "Gold players · 17,438 games" (see `BuildCaption`).
-private struct BuildCaptionRow: View {
+struct BuildCaptionRow: View {
     let meta: ChampionMeta
     let mode: GameMode
 
@@ -120,11 +120,14 @@ private struct BuildCaptionRow: View {
     }
 }
 
-private struct RunesSection: View {
+/// The common rune page with Apply to Client. Draft shows it for your pick; the Champions screen for any champion.
+struct RunesSection: View {
     @Environment(GameMonitor.self) private var monitor
     let champion: Int?
     let load: MetaLoad<ChampionMeta>?
     let mode: GameMode
+    /// In champ select the page can also be imported on lock-in, and that import reports here.
+    var inDraft = true
 
     @State private var confirming = false
     @State private var applyState: ApplyState = .idle
@@ -156,9 +159,14 @@ private struct RunesSection: View {
         .onChange(of: champion) { _, _ in applyState = .idle }
     }
 
+    /// What the lock-in import last did; nothing outside champ select, where there is no lock-in.
+    private var importStatus: GameMonitor.LoadoutImportStatus {
+        inDraft ? monitor.loadoutImport : .idle
+    }
+
     private func footer(_ page: OPRunePage) -> some View {
         InsetRow {
-            Text(AppSettings.shared.importsLoadout
+            Text(inDraft && AppSettings.shared.importsLoadout
                  ? "Imported automatically when you lock in. Based on champion and role."
                  : "Based on champion and role. Not adjusted for the enemy team.")
                 .font(.system(size: 11))
@@ -174,7 +182,7 @@ private struct RunesSection: View {
                 Text(message).font(.system(size: 11)).foregroundStyle(Palette.negative).lineLimit(2)
             case .idle:
                 // Automatic import (on lock-in) reports here.
-                switch monitor.loadoutImport {
+                switch importStatus {
                 case .importing: ProgressView().controlSize(.small)
                 case .imported(let name, let parts):
                     Label("Imported \(ListFormatter.localizedString(byJoining: parts)) for \(name)", systemImage: "checkmark.circle.fill")
@@ -305,7 +313,7 @@ extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
-private struct SpellsAndSkillsSection: View {
+struct SpellsAndSkillsSection: View {
     let load: MetaLoad<ChampionMeta>?
 
     var body: some View {
@@ -380,7 +388,7 @@ struct SkillMatrix: View {
     }
 }
 
-private struct CommonBuildSection: View {
+struct CommonBuildSection: View {
     let load: MetaLoad<ChampionMeta>?
     let mode: GameMode
 

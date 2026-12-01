@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case overview, history, lookup, draft, players, plan, scoreboard, pool, progress
+    case overview, history, lookup, draft, players, plan, scoreboard, pool, progress, champions
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .scoreboard: "Scoreboard"
         case .pool: "Champion Pool"
         case .progress: "Progress"
+        case .champions: "Champions"
         }
     }
 
@@ -31,6 +32,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .scoreboard: "tablecells"
         case .pool: "chart.pie"
         case .progress: "chart.line.uptrend.xyaxis"
+        case .champions: "list.star"
         }
     }
 
@@ -45,11 +47,12 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .scoreboard: "7"
         case .pool: "8"
         case .progress: "9"
+        case .champions: "0"
         }
     }
 }
 
-/// Shared so the Go menu (⌘1–⌘9) can drive the sidebar.
+/// Shared so the Go menu (⌘1–⌘9, ⌘0) can drive the sidebar.
 @Observable @MainActor
 final class Navigation {
     static let shared = Navigation()
@@ -57,6 +60,21 @@ final class Navigation {
     var selectedPlayer: String?
     var selectedGame: Int?
     var showInspector = true
+    /// The Champions screen: the champion that's open (nil follows the top of the list), and the list's role, order and
+    /// search. Kept here so they survive a trip to another screen.
+    var selectedChampion: ChampionRef?
+    var championsRole: MetaPosition = .top
+    var championsSort: TierListSort = .tier
+    var championsQuery = ""
+
+    /// Opens a champion's page on the Champions screen, in `position` or the role it's played most.
+    func showChampion(_ champion: Int, position: MetaPosition? = nil) {
+        guard let role = position ?? MetaStore.shared.primaryPositions[champion] else { return }
+        selectedChampion = ChampionRef(champion: champion, position: role)
+        championsRole = role
+        championsQuery = ""
+        selection = .champions
+    }
 }
 
 struct RootView: View {
@@ -74,6 +92,7 @@ struct RootView: View {
                 sidebarRow(.overview)
                 sidebarRow(.history)
                 sidebarRow(.lookup)
+                sidebarRow(.champions)
                 sidebarRow(.pool)
                 sidebarRow(.progress)
                 Section("Match") {
@@ -121,7 +140,7 @@ struct RootView: View {
 
     private func isNow(_ item: SidebarItem) -> Bool {
         switch item {
-        case .overview, .history, .lookup, .pool, .progress: false
+        case .overview, .history, .lookup, .pool, .progress, .champions: false
         case .draft: monitor.phase == .champSelect
         case .players: monitor.phase.isInGame && monitor.live == nil
         case .plan: monitor.phase.isInGame && monitor.live != nil
@@ -143,6 +162,8 @@ struct RootView: View {
             return lookup.foundProfile?.riotID ?? ""
         case .pool, .progress:
             return monitor.status == .demo ? "Sample player" : monitor.me?.riotID ?? ""
+        case .champions:
+            return "Ranked Solo/Duo · Emerald and above"
         case .draft:
             guard monitor.screen == .champSelect else { return "" }
             return [champion, monitor.myPosition?.label, monitor.queueName].compactMap { $0 }.joined(separator: " · ")
@@ -176,6 +197,8 @@ struct RootView: View {
             ChampionPoolView()
         case .progress:
             ProgressScreen()
+        case .champions:
+            ChampionsView()
         case .draft:
             if monitor.screen == .champSelect {
                 DraftView()
