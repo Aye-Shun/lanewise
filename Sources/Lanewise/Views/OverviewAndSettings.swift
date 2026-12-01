@@ -519,6 +519,7 @@ struct ReleaseNotesView: View {
             "Next Item now also says which skill to level next, from OP.GG's order for your champion and the points the game reports, and Level up when a point is waiting",
             "Lane matchup shows what your opponent usually builds: their keystone, core items and spells",
             "⌃⇧C copies the enemy summoner spells you've timed, and when each is back, ready to paste into team chat. Game Plan has a button for it",
+            "Draft warns as champ select starts when League has no free rune page slot, so you can make room before you lock in",
             "Champion Pool: click a champion to open its page in Champions",
         ]),
         ("1.2.1", [

@@ -94,6 +94,9 @@ final class GameMonitor {
     private(set) var liveReceivedAt = Date.distantPast
     private(set) var profiles: [String: ProfileLoad] = [:]
     private(set) var loadoutImport: LoadoutImportStatus = .idle
+    /// Champ select only: League has no free rune page slot and no Lanewise page to replace, so the rune page can't be
+    /// added (on lock-in or with Apply to Client). Known as champ select starts, while there is still time to delete one.
+    private(set) var runePageSlotMissing = false
     /// Champions banned so far in this champ select.
     private(set) var bannedChampions: Set<Int> = []
     /// You have locked in (always true in modes with no lock-in, like ARAM).
@@ -240,6 +243,24 @@ final class GameMonitor {
     func applyRunes(_ page: OPRunePage, championName: String) async throws {
         guard let client else { throw LocalAPIError.noData }
         try await RunePageWriter(client: client).apply(page, championName: championName)
+    }
+
+    /// Looks again whether League has room for Lanewise's rune page (champ select only). Draft asks when champ select
+    /// starts and, while the warning is up, every few seconds, so deleting a page in League clears it.
+    func checkRunePageSlot() async {
+        guard phase == .champSelect, status == .connected, let client else {
+            if runePageSlotMissing { runePageSlotMissing = false }
+            return
+        }
+        let missing = !(await RunePageWriter(client: client).hasRoom())
+        // Champ select may have ended while the client answered.
+        let stillThere = phase == .champSelect && status == .connected
+        if runePageSlotMissing != (missing && stillThere) { runePageSlotMissing = missing && stillThere }
+    }
+
+    /// Snapshots only: shows the warning without a client.
+    func previewRunePageSlotMissing(_ missing: Bool) {
+        runePageSlotMissing = missing
     }
 
     func insight(for slot: PlayerSlot) -> PlayerInsight? {
@@ -476,6 +497,7 @@ final class GameMonitor {
             enemyChampSelect = []
             importedChampion = nil
             loadoutImport = .idle
+            runePageSlotMissing = false
             bannedChampions = []
             localLockedIn = false
             chosenRole = nil
@@ -486,7 +508,11 @@ final class GameMonitor {
                     // The account may have changed since connecting (new champions, a promotion).
                     Task { await AccountStore.shared.refresh([.owned, .rank], client: client, me: me, ifOlderThan: 600) }
                 }
+                // Before anyone locks in: is there room for the rune page?
+                Task { await checkRunePageSlot() }
             }
+        } else if runePageSlotMissing {
+            runePageSlotMissing = false
         }
         if !newPhase.isInGame { live = nil }
         DiscordPresence.shared.update(phase: newPhase)

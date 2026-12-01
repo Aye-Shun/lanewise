@@ -139,6 +139,10 @@ struct RunesSection: View {
     var body: some View {
         let page = load?.value?.runes
         InsetSection("Runes", trailing: page.map { "\(Format.percent($0.pickRate)) pick · \(Format.percent($0.winRate)) win" }) {
+            if inDraft, monitor.runePageSlotMissing {
+                slotWarning
+                RowDivider(inset: 0)
+            }
             switch load {
             case .loaded(let meta)?:
                 if let page = meta.runes {
@@ -157,6 +161,28 @@ struct RunesSection: View {
             }
         }
         .onChange(of: champion) { _, _ in applyState = .idle }
+        // While the warning is up, look again every few seconds: deleting a page in League clears it.
+        .task(id: inDraft && monitor.runePageSlotMissing) {
+            while inDraft, monitor.runePageSlotMissing, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(4))
+                await monitor.checkRunePageSlot()
+            }
+        }
+    }
+
+    /// League's rune pages are full and none of them is Lanewise's: said as champ select starts, not at lock-in.
+    private var slotWarning: some View {
+        InsetRow {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 13)).foregroundStyle(Palette.caution)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("No free rune page in League").font(.system(size: 13, weight: .semibold))
+                Text("Delete one of your rune pages in the client and Lanewise can add its own. This goes away as soon as there is room.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.secondaryLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     /// What the lock-in import last did; nothing outside champ select, where there is no lock-in.

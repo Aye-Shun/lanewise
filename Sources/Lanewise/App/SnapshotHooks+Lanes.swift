@@ -7,7 +7,7 @@ extension SnapshotHooks {
     /// Lanes and draft track: icons and data for the matchup card, pick board, situational items and top players' builds.
     static func prepareLanes(_ scene: String) async {
         proBuildsOpen = scene == "probuilds"
-        guard ["draft", "champselect", "pickboard", "situational", "probuilds", "plan", "plan-loading"].contains(scene) else { return }
+        guard ["draft", "draft-noslot", "champselect", "pickboard", "situational", "probuilds", "plan", "plan-loading"].contains(scene) else { return }
         let monitor = GameMonitor.shared
         let store = MetaStore.shared
         var urls: [URL?] = []

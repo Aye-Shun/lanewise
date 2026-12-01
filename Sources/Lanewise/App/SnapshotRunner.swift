@@ -5,7 +5,7 @@ import SwiftUI
 /// UI without a running game: `Lanewise --snapshot out.png --scene draft`.
 ///
 /// Scenes: overview, history, history-detail, history-timeline, lookup, lookup-opgg, lookup-states, pool, progress,
-/// champions, champions-search, draft, pickboard, situational, probuilds, players, players-inspector, plan,
+/// champions, champions-search, draft, draft-noslot, pickboard, situational, probuilds, players, players-inspector, plan,
 /// plan-loading, scoreboard, settings, settings-general, overlays, overlays-aram, loading, loading-aram, menubar, tilt.
 /// Diagnostics (they print instead of rendering): timer-test, tab-stress, window-sizing, objective-test,
 /// decode-test, opgg-test, mode-test, session-test, grade-test, discord-test, and lookup-test, which asks OP.GG about
@@ -107,8 +107,8 @@ enum SnapshotRunner {
                 }
                 return
             }
-            if scene == "overlays" {
-                // Show a couple of spells mid-cooldown in the render.
+            if scene == "overlays" || scene == "plan" {
+                // Show a couple of spells mid-cooldown in the render (Game Plan then has its Copy Timers button).
                 let now = monitor.estimatedGameTime()
                 for (index, slot) in [(1, 0), (3, 1)] where index < enemies.count {
                     let enemy = enemies[index]
@@ -255,8 +255,10 @@ enum SnapshotRunner {
                     }
                 }
                 size.height = scene == "history" ? 1000 : 1500
-            case "champselect", "draft":
+            case "champselect", "draft", "draft-noslot":
                 navigation.selection = .draft
+                // What Draft says when League's rune pages are full.
+                monitor.previewRunePageSlotMissing(scene == "draft-noslot")
                 size.height = 1200
             case "situational":
                 navigation.selection = .draft
@@ -336,7 +338,7 @@ extension SnapshotRunner.Delegate {
     /// Which part of a game a scene shows.
     static func stage(_ scene: String) -> GameMonitor.DemoStage {
         switch scene {
-        case "champselect", "draft", "pickboard", "situational", "probuilds": .champSelect
+        case "champselect", "draft", "draft-noslot", "pickboard", "situational", "probuilds": .champSelect
         case "loading", "plan-loading", "loading-aram": .loadingScreen
         default: .inGame
         }

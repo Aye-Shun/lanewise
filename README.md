@@ -49,7 +49,8 @@ When you lock in a champion, Lanewise sets up the common loadout for that champi
 - **Summoner spells:** sets the two common spells, keeping Flash on the key you choose (D or F)
 
 Each part has its own switch in Settings. In ARAM it follows rerolls and swaps. Your own rune pages
-and item sets are never changed.
+and item sets are never changed. If every rune page slot in League is taken, Draft says so as champ select
+starts, while there is still time to delete one.
 
 The **Draft** screen also shows the rune page (with a manual *Apply to Client*), spells, skill order,
 the common build, a scouting table for your team and enemy picks as they lock in. On Summoner's Rift
@@ -248,7 +249,7 @@ swift run Lanewise --snapshot /tmp/draft.png --scene draft --appearance light
 ```
 
 Snapshot scenes: `overview`, `history`, `history-detail`, `history-timeline`, `lookup`, `lookup-opgg`,
-`lookup-states`, `pool`, `progress`, `champions`, `champions-search`, `draft`, `pickboard`, `situational`,
+`lookup-states`, `pool`, `progress`, `champions`, `champions-search`, `draft`, `draft-noslot`, `pickboard`, `situational`,
 `probuilds`, `players`, `players-inspector`, `plan`, `plan-loading`, `scoreboard`, `settings`,
 `settings-general`, `overlays`, `overlays-aram`, `loading`, `loading-aram`, `menubar`, `tilt`. These render offscreen, without opening any
 windows. `--sort meta|matchup|teamFit|mine` picks the pick board's order in `pickboard`.

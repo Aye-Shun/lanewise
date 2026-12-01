@@ -295,7 +295,15 @@ private struct MatchupBody: View {
                 .padding(.leading, 6 * scale)
             }
             Spacer()
-            record(win: meta.core?.winRate, games: meta.core?.play)
+            // How common the build is, not how it does: their win rate would read as good news in your colours.
+            VStack(alignment: .trailing, spacing: 1) {
+                if let rate = meta.core?.pickRate {
+                    Text("\(Format.percent(rate)) pick").font(.numeral(13 * scale, .regular))
+                }
+                if let games = meta.core?.play {
+                    Text("\(Format.grouped(games)) games").sfont(10).foregroundStyle(Palette.secondaryLabel)
+                }
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(theirName) usually builds \(spoken.joined(separator: ", "))")
