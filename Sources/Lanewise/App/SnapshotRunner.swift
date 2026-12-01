@@ -259,7 +259,8 @@ enum SnapshotRunner {
                 navigation.selection = .draft
                 // What Draft says when League's rune pages are full.
                 monitor.previewRunePageSlotMissing(scene == "draft-noslot")
-                size.height = 1200
+                // The runes sit under the pick board, so the warning needs the taller render.
+                size.height = scene == "draft-noslot" ? 1900 : 1200
             case "situational":
                 navigation.selection = .draft
                 size.height = 2600
