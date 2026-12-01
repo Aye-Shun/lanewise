@@ -483,7 +483,11 @@ final class GameMonitor {
             PostGameTracker.shared.gameEnded(gameId: gameId, queueId: queueId)
         }
         // Any way out of a game (the end, or a dropped connection) saves its timeline.
-        if oldPhase.isInGame && !newPhase.isInGame { LiveEventLog.shared.finishGame() }
+        if oldPhase.isInGame && !newPhase.isInGame {
+            LiveEventLog.shared.finishGame()
+            // The spell timers' line is of no use after the game; anything the player copied since stays.
+            CooldownTracker.shared.withdrawFromClipboard()
+        }
         if newPhase == .readyCheck {
             readyCheckPendingSince = nil
             readyCheckAccepted = false
@@ -729,6 +733,8 @@ final class GameMonitor {
             liveReceivedAt = Date()
             LiveEventLog.shared.ingest(snapshot, gameId: gameId, me: activeLivePlayer, opponent: laneOpponentLive,
                                        allyIsBlue: activeLivePlayer?.isBlueSide ?? myTeamIsBlue)
+            // A timed spell that came back drops off the line on the clipboard.
+            CooldownTracker.shared.refreshClipboard()
             await fillMissingPlayers(from: snapshot, client: client)
             // A game joined mid-way was sent to Discord without its champion and clock; they are known now.
             if first { DiscordPresence.shared.liveDataArrived() }

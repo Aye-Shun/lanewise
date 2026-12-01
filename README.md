@@ -88,7 +88,7 @@ A narrow column on the left edge of the screen (press ⌃⇧M to drag it somewhe
 
 | Section | What it does |
 |---|---|
-| **Spell Timers** | One row per enemy with their two summoner spells. Click a spell when you see it cast and it greys out and counts down live. Accounts for Ionian Boots; click again to clear. Press ⌃⇧C to copy the spells that are down and the game time each is back (`Yasuo Flash 12:35, Zed Ignite 14:02`), ready to paste into team chat. |
+| **Spell Timers** | One row per enemy with their two summoner spells. Click a spell when you see it cast and it greys out and counts down live. Accounts for Ionian Boots; click again to clear. As you mark them, the spells that are down and the game time each is back (`Yasuo Flash 12:35, Zed Ignite 14:02`) go on the clipboard, so telling your team is opening chat and pasting. |
 | **CS/min** | Your CS per minute and total CS, plus the share of lane minions you've collected if you play top, mid or bot. |
 | **Objectives** | When Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces (times only). Click a Dragon, Elder Dragon or Baron row once it says *Up*, or press ⌃⇧D or ⌃⇧N for Dragon or Baron, to mark a kill you saw; click or press again to take the mark back. An optional sound plays shortly before a respawn. |
 | **ARAM Augments** *(off by default)* | ARAM Mayhem only: a reference list of the augments that perform well on your champion, from OP.GG. |
@@ -192,12 +192,17 @@ and ARAM Mayhem) to try every screen and the overlay without a game.
 | ⌃⇧B | Bookmark a moment on the game's timeline (only works during a game) |
 | ⌃⇧D | Mark a Dragon kill you saw, once the Dragon row says *Up*; again to take it back (only works during a game) |
 | ⌃⇧N | The same for Baron |
-| ⌃⇧C | Copy the enemy spell timers for team chat (only works during a game) |
+| ⌃⇧C | Copy the enemy spell timers for team chat again (only works during a game) |
 
 ⌃⇧B, ⌃⇧C, ⌃⇧D and ⌃⇧N are system-wide, so Lanewise only registers them while a game is on and releases them
-afterwards. You can turn them off in Settings → Overlay (*Objectives* and *Look*). ⌃⇧C (and the button on
-Game Plan) is the only time Lanewise writes to the clipboard, and nothing is typed into the game for you: you
-paste it yourself.
+afterwards. You can turn them off in Settings → Overlay (*Objectives* and *Spell timers for team chat*).
+
+**The clipboard.** Spell timers are the only thing Lanewise ever puts on the clipboard: when you mark or clear
+an enemy spell (Settings → Overlay → *Copy timers as you mark them*, on by default), on ⌃⇧C and on Game Plan's
+*Copy Timers for Chat* button. While that line is still on the clipboard it follows the timers (a spell that
+comes back drops off) and it is taken off when the game ends. Marking a spell replaces what was on the
+clipboard; anything you copy afterwards is left alone. Nothing is typed into the game for you: you paste it
+yourself.
 
 ## How it works
 
@@ -257,7 +262,7 @@ windows. `--sort meta|matchup|teamFit|mine` picks the pick board's order in `pic
 Diagnostic scenes print checks instead of rendering: `window-sizing`, `tab-stress` (overlay sizing),
 `timer-test` (spell timers), `objective-test` (objective timers), `decode-test` (the Live Client,
 analysis, matchup, augment and lane meta payloads decode, the tier list's order and search, the skill to level
-next, the spell timers' chat line, the preview's event log, and the static data read back from disk), `opgg-test` (OP.GG answers, and an answer kept on disk is used when it can't be reached),
+next, the spell timers' chat line and how the clipboard follows it, the preview's event log, and the static data read back from disk), `opgg-test` (OP.GG answers, and an answer kept on disk is used when it can't be reached),
 `mode-test` (which queue is which game mode), `session-test` (the session store: recording, saving and the sample day),
 `grade-test` (the sample games' grades) and `discord-test` (the Rich Presence payloads for each preview phase,
 without connecting).

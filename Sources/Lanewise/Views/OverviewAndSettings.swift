@@ -30,6 +30,14 @@ struct OverviewView: View {
                     LabeledContent("Toggle Next Item") { Keycap(key: settings.shopKeyName) }
                 }
                 LabeledContent("Time an enemy spell") { Text("Click its icon").foregroundStyle(Palette.secondaryLabel) }
+                if settings.autoCopySpellTimers {
+                    LabeledContent("Tell your team about timed spells") {
+                        HStack(spacing: 6) {
+                            Text("paste in chat").font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel)
+                            KeycapRow(keys: ["⌘", "V"])
+                        }
+                    }
+                }
                 LabeledContent("Hide a tile until the next game") { Keycap(key: "×") }
                 LabeledContent("Overlay on or off") { KeycapRow(keys: ["⌃", "⇧", "O"]) }
                 LabeledContent("Arrange panels") { KeycapRow(keys: ["⌃", "⇧", "M"]) }
@@ -41,7 +49,7 @@ struct OverviewView: View {
                     LabeledContent("Mark a moment on the timeline (in game)") { KeycapRow(keys: ["⌃", "⇧", "B"]) }
                 }
                 if settings.spellTimerHotkey {
-                    LabeledContent("Copy enemy spell timers for chat (in game)") { KeycapRow(keys: ["⌃", "⇧", "C"]) }
+                    LabeledContent("Copy enemy spell timers again (in game)") { KeycapRow(keys: ["⌃", "⇧", "C"]) }
                 }
             }
 
@@ -416,16 +424,25 @@ struct OverlaySettings: View {
             }
 
             Section {
-                percentSlider("Opacity", value: $settings.overlayOpacity)
-                Picker("Timer format", selection: $settings.cooldownFormat) {
-                    ForEach(CooldownFormat.allCases) { Text($0.label).tag($0) }
-                }
+                Toggle("Copy timers as you mark them", isOn: $settings.autoCopySpellTimers)
                 Toggle(isOn: $settings.spellTimerHotkey) {
                     HStack {
-                        Text("Copy enemy spell timers for chat")
+                        Text("Copy them again with a shortcut")
                         Spacer()
                         KeycapRow(keys: ["⌃", "⇧", "C"])
                     }
+                }
+            } header: {
+                Text("Spell timers for team chat")
+            } footer: {
+                Text("When you mark an enemy spell, the spells still down and the game time each is back go on the clipboard, like “Yasuo Flash 12:35, Zed Ignite 14:02”. Open chat in game and paste. A spell that comes back drops off, and the line leaves the clipboard when the game ends. Marking a spell replaces what was on the clipboard; anything you copy afterwards is left alone. The shortcut only works during a game.")
+                    .foregroundStyle(Palette.secondaryLabel)
+            }
+
+            Section {
+                percentSlider("Opacity", value: $settings.overlayOpacity)
+                Picker("Timer format", selection: $settings.cooldownFormat) {
+                    ForEach(CooldownFormat.allCases) { Text($0.label).tag($0) }
                 }
                 HStack {
                     Button(overlay.isMoveMode ? "Done Arranging" : "Arrange Tiles…") { overlay.isMoveMode.toggle() }
@@ -434,7 +451,7 @@ struct OverlaySettings: View {
             } header: {
                 Text("Look")
             } footer: {
-                Text("The shortcut works during a game: it copies the spells you marked that are still down and the game time each is back, like “Yasuo Flash 12:35”, ready to paste into team chat. Positions are remembered separately for Summoner's Rift, ARAM and Arena. For the most reliable overlay, set League to Borderless.")
+                Text("Positions are remembered separately for Summoner's Rift, ARAM and Arena. For the most reliable overlay, set League to Borderless.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
         }
@@ -518,7 +535,7 @@ struct ReleaseNotesView: View {
             "Open any champion from the list for its runes (with Apply to Client), spells, skill order, build and hardest matchups. It works with no game running, and without League for everything but Apply to Client",
             "Next Item now also says which skill to level next, from OP.GG's order for your champion and the points the game reports, and Level up when a point is waiting",
             "Lane matchup shows what your opponent usually builds: their keystone, core items and spells",
-            "⌃⇧C copies the enemy summoner spells you've timed, and when each is back, ready to paste into team chat. Game Plan has a button for it",
+            "Tell your team about the spells you've timed: marking an enemy spell puts the spells that are down, and the game time each is back, on the clipboard, so you only open chat and paste. ⌃⇧C copies them again, and Settings → Overlay has a switch for each",
             "Draft warns as champ select starts when League has no free rune page slot, so you can make room before you lock in",
             "Champion Pool: click a champion to open its page in Champions",
         ]),

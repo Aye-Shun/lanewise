@@ -145,6 +145,8 @@ final class AppSettings {
             HotKeys.shared.refreshInGameHotkeys()
         }
     }
+    /// Marking (or clearing) an enemy spell puts the spells that are down, and when they're back, on the clipboard.
+    var autoCopySpellTimers: Bool { didSet { defaults.set(autoCopySpellTimers, forKey: "autoCopySpellTimers") } }
     /// OP.GG region for Player Lookup when League isn't running; nil follows the account's region.
     var lookupRegion: String? { didSet { Self.store(lookupRegion, "lookupRegion", defaults) } }
     var lastKnownRegion: String? { didSet { Self.store(lastKnownRegion, "lastKnownRegion", defaults) } }
@@ -213,6 +215,7 @@ final class AppSettings {
         recordTimeline = d.object(forKey: "recordTimeline") as? Bool ?? true
         bookmarkHotkey = d.object(forKey: "bookmarkHotkey") as? Bool ?? true
         spellTimerHotkey = d.object(forKey: "spellTimerHotkey") as? Bool ?? true
+        autoCopySpellTimers = d.object(forKey: "autoCopySpellTimers") as? Bool ?? true
         lookupRegion = d.string(forKey: "lookupRegion")
         lastKnownRegion = d.string(forKey: "lastKnownRegion")
         showSituationalItems = d.object(forKey: "showSituationalItems") as? Bool ?? true

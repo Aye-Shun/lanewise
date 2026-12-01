@@ -184,9 +184,7 @@ struct SpellTimersPanel: View {
                         }
                     }
                     if !isHUD || overlay.isMoveMode {
-                        Text(settings.spellTimerHotkey
-                             ? "Click a spell when you see it cast. ⌃⇧C copies the timers for team chat."
-                             : "Click a spell when you see it cast")
+                        Text(hint)
                             .sfont(10)
                             .foregroundStyle(Palette.secondaryLabel)
                             .fixedSize(horizontal: false, vertical: true)
@@ -214,6 +212,17 @@ struct SpellTimersPanel: View {
         }
     }
 
+    /// How to time a spell, and how the timers get to team chat with the settings as they are.
+    private var hint: String {
+        if settings.autoCopySpellTimers {
+            return "Click a spell when you see it cast. Timers are copied for you: paste them into team chat."
+        }
+        if settings.spellTimerHotkey {
+            return "Click a spell when you see it cast. ⌃⇧C copies the timers for team chat."
+        }
+        return "Click a spell when you see it cast"
+    }
+
     private func spellButton(_ enemy: LivePlayer, slot: Int, now: Double) -> some View {
         let tracker = CooldownTracker.shared
         let spell = DataDragon.shared.spell(live: enemy.summonerSpells?.both[slot] ?? nil)
@@ -222,7 +231,11 @@ struct SpellTimersPanel: View {
         let side = 26 * scale
 
         return Button {
-            if let spell { tracker.toggle(player: enemy, slot: slot, spell: spell, now: monitor.estimatedGameTime()) }
+            if let spell {
+                tracker.toggle(player: enemy, slot: slot, spell: spell, now: monitor.estimatedGameTime())
+                // With Copy timers as you mark them on, the clipboard now has the line for team chat.
+                tracker.playerChangedTimers()
+            }
         } label: {
             RemoteImage(url: DataDragon.shared.spellIcon(spell), shape: .rounded(6 * scale))
                 .frame(width: side, height: side)

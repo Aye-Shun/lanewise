@@ -289,7 +289,7 @@ enum SnapshotRunner {
             switch scene {
             case "settings":
                 view = AnyView(OverlaySettings().frame(width: 520))
-                size = CGSize(width: 520, height: 1620)
+                size = CGSize(width: 520, height: 1760)
             case "settings-general":
                 view = AnyView(GeneralSettings().frame(width: 520))
                 size = CGSize(width: 520, height: 1860)
@@ -375,6 +375,54 @@ extension SnapshotRunner.Delegate {
         let orderOK: Bool = down.count == marked && marked == 2 && times == times.sorted() && later.isEmpty
         check("spell timers down", orderOK,
               "\(down.count) of \(marked) marked spells down at 1:40 (\(CooldownTracker.chatLine(down) ?? "none")), \(later.count) long after")
+
+        // The clipboard follows the timers as they are marked. A pasteboard of its own stands in for the clipboard.
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        guard enemies.count >= 2,
+              let firstSpell = DataDragon.shared.spell(live: enemies[0].summonerSpells?.summonerSpellOne),
+              let secondSpell = DataDragon.shared.spell(live: enemies[1].summonerSpells?.summonerSpellOne) else {
+            check("spell timers on the clipboard", false, "the preview has no two enemies with spells")
+            return
+        }
+        func held() -> String { board.string(forType: .string) ?? "nothing" }
+        let auto = CooldownTracker()
+        auto.pasteboard = board
+        auto.toggle(player: enemies[0], slot: 0, spell: firstSpell, now: 100)
+        auto.syncClipboard(enemies: enemies, now: 100, userAction: true)
+        let one: String = held()
+        auto.toggle(player: enemies[1], slot: 0, spell: secondSpell, now: 40)
+        auto.syncClipboard(enemies: enemies, now: 100, userAction: true)
+        let two: String = held()
+        // The second one comes back first: the poll drops it from the line.
+        auto.syncClipboard(enemies: enemies, now: 350, userAction: false)
+        let afterOneBack: String = held()
+        let followsOK: Bool = !one.contains(", ") && one != "nothing" && two.contains(", ") && afterOneBack == one && auto.clipboardIsOurs
+        check("spell timers on the clipboard", followsOK, "one marked: \(one); two: \(two); after the first is back: \(afterOneBack)")
+
+        // Something the player copied since is never replaced by the poll, even once every spell is back.
+        board.clearContents()
+        board.setString("my own text", forType: .string)
+        auto.syncClipboard(enemies: enemies, now: 350, userAction: false)
+        auto.syncClipboard(enemies: enemies, now: 5000, userAction: false)
+        let keptTheirs: Bool = held() == "my own text" && !auto.clipboardIsOurs
+        // Marking a spell takes the clipboard again, and when the last spell is back the line is taken off.
+        auto.toggle(player: enemies[1], slot: 0, spell: secondSpell, now: 5000)
+        auto.syncClipboard(enemies: enemies, now: 5000, userAction: true)
+        let again: String = held()
+        auto.syncClipboard(enemies: enemies, now: 9000, userAction: false)
+        let cleared: Bool = board.string(forType: .string) == nil
+        // The end of a game leaves the player's own copy alone too: a line goes on, they copy over it, the game ends.
+        auto.toggle(player: enemies[0], slot: 0, spell: firstSpell, now: 9000)
+        auto.syncClipboard(enemies: enemies, now: 9000, userAction: true)
+        board.clearContents()
+        board.setString("after the game", forType: .string)
+        auto.withdrawFromClipboard()
+        let leftAlone: Bool = held() == "after the game"
+        let tookItBack: Bool = again != "my own text" && again != "nothing"
+        let aloneOK: Bool = keptTheirs && tookItBack && cleared && leftAlone
+        check("spell timers leave your clipboard alone", aloneOK,
+              "your own copy survived the poll: \(keptTheirs); marked again: \(again); every spell back: \(cleared ? "line taken off" : held()); your copy after the game kept: \(leftAlone)")
     }
 
     /// Diagnostic: the skill to level next, from an order of OP.GG's shape (15 levels) and the points the game reports.

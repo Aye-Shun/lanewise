@@ -27,6 +27,7 @@ final class CooldownTracker {
         guard id != gameId else { return }
         gameId = id
         readyAt = [:]
+        withdrawFromClipboard()
     }
 
     func toggle(player: LivePlayer, slot: Int, spell: SummonerSpellInfo, now: Double) {
@@ -69,6 +70,16 @@ final class CooldownTracker {
     /// How long the tile says what the last copy did.
     static let copyNoteDuration: TimeInterval = 2.5
 
+    /// Where the line goes: the clipboard, except in diagnostics, which bring a pasteboard of their own.
+    @ObservationIgnored var pasteboard: NSPasteboard = .general
+    /// The line Lanewise last put on the clipboard, and the clipboard's change count right after: how a later update
+    /// knows the player hasn't copied something else since.
+    @ObservationIgnored private var ownLine: String?
+    @ObservationIgnored private var ownChangeCount: Int?
+
+    /// The clipboard still holds the line Lanewise put there.
+    var clipboardIsOurs: Bool { ownLine != nil && ownChangeCount == pasteboard.changeCount }
+
     /// The marked spells still on cooldown, the first one back first.
     func tracked(enemies: [LivePlayer], now: Double) -> [Tracked] {
         var result: [Tracked] = []
@@ -94,20 +105,60 @@ final class CooldownTracker {
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 
-    /// Puts the line for the enemy spells that are down right now on the clipboard, to paste into team chat.
-    /// Only ever on the button or ⌃⇧C: nothing is copied on its own. Returns how many spells are on the line.
+    private func write(_ line: String) {
+        pasteboard.clearContents()
+        pasteboard.setString(line, forType: .string)
+        ownLine = line
+        ownChangeCount = pasteboard.changeCount
+    }
+
+    /// Takes Lanewise's line off the clipboard if it is still there (the game ended, or every spell is back).
+    /// Something the player copied since is left alone.
+    func withdrawFromClipboard() {
+        if clipboardIsOurs { pasteboard.clearContents() }
+        ownLine = nil
+        ownChangeCount = nil
+    }
+
+    /// Keeps the clipboard in step with the timers. `userAction` is the player marking or clearing a spell: the line
+    /// is written whatever the clipboard holds. Otherwise (the in-game poll) only a line that is still Lanewise's is
+    /// updated, so a spell that came back drops off, and something the player copied since is never replaced.
+    func syncClipboard(enemies: [LivePlayer], now: Double, userAction: Bool) {
+        guard userAction || clipboardIsOurs else { return }
+        guard let line = Self.chatLine(tracked(enemies: enemies, now: now)) else {
+            withdrawFromClipboard()
+            return
+        }
+        if line != ownLine || !clipboardIsOurs { write(line) }
+    }
+
+    /// The enemies and the clock of the game that is on.
+    private var liveContext: (enemies: [LivePlayer], now: Double)? {
+        let monitor = GameMonitor.shared
+        guard let live = monitor.live, let me = monitor.activeLivePlayer else { return nil }
+        return (live.allPlayers.filter { $0.isBlueSide != me.isBlueSide }, monitor.estimatedGameTime())
+    }
+
+    /// The player marked or cleared a spell: with Copy timers as you mark them on, the clipboard now holds the line,
+    /// ready to paste into team chat.
+    func playerChangedTimers() {
+        guard AppSettings.shared.autoCopySpellTimers, let context = liveContext else { return }
+        syncClipboard(enemies: context.enemies, now: context.now, userAction: true)
+    }
+
+    /// The in-game poll: a spell that came back drops off the line, while the line is still on the clipboard.
+    func refreshClipboard() {
+        guard AppSettings.shared.autoCopySpellTimers, clipboardIsOurs, let context = liveContext else { return }
+        syncClipboard(enemies: context.enemies, now: context.now, userAction: false)
+    }
+
+    /// Puts the line for the enemy spells that are down right now on the clipboard (the button and ⌃⇧C).
+    /// Returns how many spells are on the line.
     @discardableResult
     func copyChatLine() -> Int {
-        let monitor = GameMonitor.shared
         var down: [Tracked] = []
-        if let live = monitor.live, let me = monitor.activeLivePlayer {
-            let enemies = live.allPlayers.filter { $0.isBlueSide != me.isBlueSide }
-            down = tracked(enemies: enemies, now: monitor.estimatedGameTime())
-        }
-        if let line = Self.chatLine(down) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(line, forType: .string)
-        }
+        if let context = liveContext { down = tracked(enemies: context.enemies, now: context.now) }
+        if let line = Self.chatLine(down) { write(line) }
         lastCopy = CopyResult(date: Date(), count: down.count)
         return down.count
     }
