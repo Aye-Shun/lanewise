@@ -122,4 +122,63 @@ enum Fixtures {
 
     LolGetChampionAnalysis(Data(Summary(AverageStats(13889,0.51,0.1,0.03,2.54,1,8),[Position([Counter(10,"Kayle",42,14),Counter(69,"Cassiopeia",64,27),Counter(136,"Aurelion Sol",74,33)])]),"AP",[WeakCounter(55,"Katarina",355,0.45,0.55),WeakCounter(99,"Lux",215,0.46,0.54),WeakCounter(166,"Akshan",146,0.46,0.54)],CoreItems([3118,4645,3157],971,502,0.13),CoreItems([3020],7253,3743,0.58),CoreItems([1056,2003,2003],12729,6517,0.99),[CoreItems([3118],8332,4277,0.66),CoreItems([4645],5927,3095,0.47),CoreItems([3100],4060,2230,0.32)],[CoreItems([3089],950,540,0.32),CoreItems([3157],739,446,0.25),CoreItems([3135],247,138,0.08)],[CoreItems([3089],148,96,0.2),CoreItems([3135],126,64,0.17),CoreItems([3157],116,64,0.16)],[CoreItems([3102],3,1,0.21),CoreItems([4629],3,2,0.21),CoreItems([3100],2,2,0.14)],CoreItems([4,14],8890,4576,0.69),Runes(8112,8100,[8112,8139,8140,8106],8200,[8210,8226],[5005,5008,5001],6015,3050,0.47),Skills(["W","Q","E","Q","Q","R","Q","W","Q","W","R","W","W","E","E"],0.58),SkillMasteries(["Q","W","E"],0.92)))
     """#
+
+    // MARK: - Teamfight Tactics
+
+    /// `tft_list_meta_decks`, trimmed: an S comp with its board and an earlier board (the level comes as text), an OP
+    /// comp OP.GG has no positions for (every unit at 0, 0, one of them unreadable), and an entry without an id.
+    static let tftDecks = #"""
+    {"data": [
+      {"id": "deck-s", "name": {"en_US": "Slayer Viego", "ko_KR": "학살자 비에고"},
+       "units": [
+         {"key": "DA_Braum19", "items": [], "tier": 2, "cell": {"x": 4, "y": 4}, "isCore": false, "priority": null},
+         {"key": "DA_Viego19", "items": ["DA_Bloodthirster", "DA_InfinityEdge", "DA_GiantSlayer"], "tier": 2, "cell": {"x": 2, "y": 3}, "isCore": true, "priority": 1},
+         {"key": "DA_Mel19", "items": ["DA_BlueBuff", null, null], "tier": 3, "cell": {"x": 7, "y": 1}, "isCore": true, "priority": 2}],
+       "traits": [{"key": "DA_Jazz19", "style": 1, "numUnits": 2}, {"key": "DA_Slayer19", "style": 3, "numUnits": 4}, {"key": "DA_Mosher19", "style": 0, "numUnits": 1}],
+       "badge": [{"key": "difficulty", "value": 2}, {"key": "honey", "value": false}, {"key": "ppm", "value": "high"}],
+       "stat": {"opTier": "S", "deck": {"compsCount": 6560, "avgPlacement": 3.04, "winRate": 0.18, "top4Rate": 0.802, "pickRate": 0.021}},
+       "early": {"level": "5", "units": [{"characterId": "DA_Braum19", "items": [null, null, null], "cell": {"x": 5, "y": 4}}], "traits": []},
+       "middle": null},
+      {"id": "deck-op", "name": {"en_US": "Classical Jhin"},
+       "units": [
+         {"key": "DA_Jhin19", "items": ["DA_InfinityEdge"], "tier": 2, "cell": {"x": 0, "y": 0}, "isCore": true, "priority": 1},
+         {"key": 7, "items": "none"},
+         {"key": "DA_Braum19", "items": [], "tier": 2, "cell": {"x": 0, "y": 0}, "isCore": false}],
+       "traits": [{"key": "DA_Jazz19", "style": 3, "numUnits": 3}],
+       "stat": {"opTier": "OP", "deck": {"compsCount": 13254, "avgPlacement": 2.7, "winRate": 0.25, "top4Rate": 0.8563, "pickRate": 0.04}}},
+      {"name": {"en_US": "No id"}, "units": [{"key": "DA_Jhin19"}]}
+    ], "metadata": {"gameStatCounts": 761944, "gameStatDateTime": "2026-12-02T15:32:21.000Z"}}
+    """#
+
+    /// `tft_list_item_combinations`, trimmed: two basic components and the Spatula, the three items the two basics make,
+    /// a Spatula item (not on the sheet) and a radiant item (not built).
+    static let tftItems = #"""
+    {"set": 19, "version": "19.1", "data": [
+      {"apiName": "DA_Component_RecurveBow", "name": "Recurve Bow", "category": "component", "desc": "", "composition": []},
+      {"apiName": "DA_Component_BFSword", "name": "B.F. Sword", "category": "component", "desc": "", "composition": []},
+      {"apiName": "DA_Component_Spatula", "name": "Spatula", "category": "component", "desc": "", "composition": []},
+      {"apiName": "DA_Deathblade", "name": "Deathblade", "category": "core", "desc": "Gain 55% Attack Damage.<br><br>Deal 10% bonus damage.", "composition": ["B.F. Sword", "B.F. Sword"]},
+      {"apiName": "DA_GiantSlayer", "name": "Giant Slayer", "category": "core", "desc": "Deal <b>more</b> damage to tanks.", "composition": ["B.F. Sword", "Recurve Bow"]},
+      {"apiName": "DA_RedBuff", "name": "Red Buff", "category": "core", "desc": "Burn.", "composition": ["Recurve Bow", "Recurve Bow"]},
+      {"apiName": "DA_TacticiansCrown", "name": "Tactician's Crown", "category": "core", "desc": "+1 team size.", "composition": ["Spatula", "Spatula"]},
+      {"apiName": "DA_DeathbladeRadiant", "name": "Radiant Deathblade", "category": "radiant", "desc": "More.", "composition": []},
+      "not an item"
+    ]}
+    """#
+
+    /// Riot's static TFT files, trimmed. One champion is keyed by a path, the way some patches' files are.
+    static let tftChampions = #"""
+    {"type": "tft-champion", "data": {
+      "DA_Viego19": {"id": "DA_Viego19", "name": "Viego", "tier": 4, "cost": 4, "image": {"full": "DA_Viego19_Splash.png", "icon": "DA_Viego19.png"}},
+      "Maps/Shipping/Map22/Sets/Set19/Characters/DA_Braum19": {"id": "DA_Braum19", "name": "Braum", "cost": 3, "image": {"full": "DA_Braum19_Splash.png", "icon": "DA_Braum19.png"}},
+      "broken": 5}}
+    """#
+    static let tftItemsStatic = #"""
+    {"type": "tft-item", "data": {
+      "DA_InfinityEdge": {"id": "DA_InfinityEdge", "name": "Infinity Edge", "image": {"full": "DA_InfinityEdge.png"}},
+      "DA_Component_BFSword": {"id": "DA_Component_BFSword", "name": "B.F. Sword", "image": {"full": "DA Component BFSword.png"}}}}
+    """#
+    static let tftTraits = #"""
+    {"type": "tft-trait", "data": {"DA_RnB19": {"id": "DA_RnB19", "name": "R&B", "image": {"full": "DA_RnB19.png"}}}}
+    """#
 }

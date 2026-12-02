@@ -8,7 +8,7 @@ Lanewise sets up your runes, item build and summoner spells when you lock in, he
 your lane, times enemy summoner spells and objectives, tracks your CS per minute, gold lead, next item and
 next skill during the game, and shows your match history with a grade and a timeline for every game, plus how
 today's session and your progress are going. Between games it has a tier list for every role and the runes,
-build and matchups of any champion. It uses the League client already running on your Mac plus public
+build and matchups of any champion, and for Teamfight Tactics a reference of the comps that are doing well. It uses the League client already running on your Mac plus public
 build data. No account, no API key, no Overwolf.
 
 Lanewise was called Recall before version 1.1. If you're upgrading, your settings carry over: quit Recall,
@@ -154,6 +154,7 @@ like, as a notification.
 | ![Match History](docs/screenshots/match-history.png) | **Match History.** The last-game summary with its grade, then your recent games with result, champion, queue, KDA, CS/min, spells, keystone and items. Filter by Ranked, Normal or ARAM, load older games, and select one to see both teams, its grade and its timeline. |
 | ![Player Lookup](docs/screenshots/player-lookup.png) | **Player Lookup.** Search any Riot ID for their rank, recent games, most-played champions and full game details. Paste the champ select chat (*Name #TAG joined the lobby*) to look up the whole lobby at once, and star a player to keep them in Favourites. Open it for anyone in your lobby from the Players screen. Without League running, pick a region and Lanewise asks OP.GG instead. |
 | ![Champions](docs/screenshots/champions.png) | **Champions** (⌘0). OP.GG's tier list for each role: tier, win, pick and ban rate, and how far each champion moved since last patch. Order it by any of them or search every role at once, with the biggest movers of the patch above the list. Select a champion for its runes (with *Apply to Client*), spells, skill order, common build (with *Add to Shop*) and hardest matchups, for ranked or for ARAM. It needs no game, and no League client except for *Apply to Client* and *Add to Shop*. |
+| ![TFT Comps](docs/screenshots/tft.png) | **TFT Comps.** OP.GG's meta comps for Teamfight Tactics: each comp's board with where every unit stands, the boards on the way there (around level 5 and level 7), the items for each carry and the order to give them, its traits, and the item recipe sheet. A reference for before and between games: Lanewise never reads a TFT game and gives no advice during one (see below). |
 | ![Champion Pool](docs/screenshots/champion-pool.png) | **Champion Pool** (⌘8). Your champions by role from your recent games and mastery, which of them are strong this patch, and which drag your results down. It loads up to 60 of your recent games only when you open it. |
 | ![Progress](docs/screenshots/progress.png) | **Progress** (⌘9). How you're trending: your LP over time, a win-rate calendar, a skill radar, your duo partners and an improvement challenge, described below. |
 | ![Draft](docs/screenshots/draft.png) | **Draft** (champ select). The loadout described above, plus scouting for both teams. Ranked champ select hides your teammates' names, so they're looked up at the loading screen. |
@@ -175,6 +176,11 @@ What's on **Progress**:
 - **Challenges:** one goal at a time over your next 5 games, such as fewer deaths or more CS per minute,
   done when you hit it in 3 (a win goal needs 2). Your last game's progress also shows under its summary
   in Match History.
+
+**Teamfight Tactics.** Riot's rules for TFT tools don't allow suggestions based on the game you are in, or
+real-time data that improves your play, and Riot's local APIs don't expose the TFT board in any case. So TFT
+Comps is static: public data that exists before a game starts, the same for everyone. TFT games themselves are
+left alone, with no overlay and no requests.
 
 Screenshots use Lanewise's sample players with live build data from OP.GG.
 
@@ -221,8 +227,8 @@ yourself.
 |---|---|
 | League client local API (127.0.0.1) | Your account, rank, region, owned champions, friends (only to recognize duo partners in your own games), champ select, the game's players, match history, mastery and player lookups. Found through the client's lockfile, or its process arguments if League is installed outside /Applications. No API key. |
 | Live Client Data API (127.0.0.1:2999) | Riot's official in-game API: the clock, scores, items, summoner spells, runes, your own level and skill points, and the event feed (kills, Dragon, Baron, towers, inhibitors). |
-| [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta (the tier list), ARAM Mayhem augments and top players' recent builds. Champion names (yours, the ones in your game and any you open on the Champions screen), roles, the game mode and your rank tier are sent, and for top players' builds the region you pick in Settings and then the Riot IDs of the public champion leaderboard's top players (nobody from your games). The Riot ID and region you search are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours, and an older answer (up to a week) is used when OP.GG can't be reached. |
-| [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | Champion, item, rune and summoner spell data and icons. The data files of the current patch are kept on this Mac (in its caches folder), so Lanewise still has them when it opens at login before the network is up; a launch only asks for the patch number. |
+| [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta (the tier list), ARAM Mayhem augments, top players' recent builds, and Teamfight Tactics comps and item recipes (asked for when you open TFT Comps, with nothing about you). Champion names (yours, the ones in your game and any you open on the Champions screen), roles, the game mode and your rank tier are sent, and for top players' builds the region you pick in Settings and then the Riot IDs of the public champion leaderboard's top players (nobody from your games). The Riot ID and region you search are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours, and an older answer (up to a week) is used when OP.GG can't be reached. |
+| [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | Champion, item, rune and summoner spell data and icons, and the names and icons of Teamfight Tactics units, items and traits. The data files of the current patch are kept on this Mac (in its caches folder), so Lanewise still has them when it opens at login before the network is up; a launch only asks for the patch number. |
 | [CommunityDragon](https://communitydragon.org) | Icons for rune stat shards, which Data Dragon doesn't include. |
 | Discord app (local socket on this Mac) | Rich Presence, only if you turn on Discord status: your champion, mode and game time, sent to the Discord app running on this Mac and nowhere else. |
 | [GitHub](https://github.com/Aye-Shun/lanewise/releases) | Updates. Lanewise asks GitHub for this repository's latest release, once a day at most and never during a game or champ select (Settings → General → *Check for updates automatically*), and downloads `Lanewise.zip` from that release only when you click Update. A notification says when a newer version is out, once per version. Nothing about you or your games is sent. |
@@ -269,7 +275,7 @@ swift run Lanewise --snapshot /tmp/draft.png --scene draft --appearance light
 ```
 
 Snapshot scenes: `overview`, `history`, `history-detail`, `history-timeline`, `lookup`, `lookup-opgg`,
-`lookup-lobby`, `lookup-states`, `pool`, `progress`, `champions`, `champions-search`, `champions-aram`, `draft`,
+`lookup-lobby`, `lookup-states`, `pool`, `progress`, `champions`, `champions-search`, `champions-aram`, `tft`, `draft`,
 `draft-noslot`, `pickboard`, `situational`,
 `probuilds`, `players`, `players-inspector`, `plan`, `plan-loading`, `scoreboard`, `settings`,
 `settings-general`, `overlays`, `overlays-aram`, `loading`, `loading-aram`, `menubar`, `tilt`. These render offscreen, without opening any
@@ -278,7 +284,7 @@ windows. `--sort meta|matchup|teamFit|mine` picks the pick board's order in `pic
 Diagnostic scenes print checks instead of rendering: `window-sizing`, `tab-stress` (overlay sizing),
 `timer-test` (spell timers), `objective-test` (objective timers), `decode-test` (the Live Client,
 analysis, matchup, augment and lane meta payloads decode, the tier list's order, search and movers, the LP
-graph, the pasted lobby, the skill to level next, the spell timers' chat line and how the clipboard follows it, the preview's event log, and the static data read back from disk), `opgg-test` (OP.GG answers, and an answer kept on disk is used when it can't be reached),
+graph, the pasted lobby, the TFT comps, recipes and names, the skill to level next, the spell timers' chat line and how the clipboard follows it, the preview's event log, and the static data read back from disk), `opgg-test` (OP.GG answers, and an answer kept on disk is used when it can't be reached),
 `mode-test` (which queue is which game mode), `session-test` (the session store: recording, saving and the sample day),
 `grade-test` (the sample games' grades), `discord-test` (the Rich Presence payloads for each preview phase,
 without connecting) and `update-test` (the updater: version numbers, what it offers and what it refuses; its
@@ -307,7 +313,7 @@ Sources/Lanewise/
   Data/         Data Dragon static data, image cache
   Meta/         OP.GG client, popular data, game modes, team composition, build tiers,
                 pick board, tier list, situational items, pro builds, objective timers, game grade,
-                build progress, skill order, spell timers, farm benchmark
+                build progress, skill order, spell timers, farm benchmark, TFT comps
   MenuBar/      today's session, break reminder, Discord status
   Model/        player profiles, stats, tags, premades, match history, champion pool,
                 duo partners, challenges, LP history, pasted lobbies

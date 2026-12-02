@@ -18,7 +18,7 @@ run() { perl -e 'alarm shift; exec @ARGV or exit 127' "$LIMIT" "$BIN" "$@"; }
 
 DIAGNOSTICS=(mode-test decode-test opgg-test session-test grade-test objective-test discord-test update-test timer-test window-sizing tab-stress lookup-test)
 SCENES=(overview history history-detail history-timeline lookup lookup-opgg lookup-lobby lookup-states pool progress
-        champions champions-search champions-aram draft draft-noslot pickboard situational probuilds players players-inspector plan plan-loading scoreboard
+        champions champions-search champions-aram tft draft draft-noslot pickboard situational probuilds players players-inspector plan plan-loading scoreboard
         settings settings-general overlays overlays-aram loading loading-aram menubar tilt)
 # Checks that depend on the machine rather than the code.
 ALLOWED='in-game hotkeys|settings:'

@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case overview, history, lookup, draft, players, plan, scoreboard, pool, progress, champions
+    case overview, history, lookup, draft, players, plan, scoreboard, pool, progress, champions, tft
 
     var id: String { rawValue }
 
@@ -18,6 +18,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .pool: "Champion Pool"
         case .progress: "Progress"
         case .champions: "Champions"
+        case .tft: "TFT Comps"
         }
     }
 
@@ -33,10 +34,12 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .pool: "chart.pie"
         case .progress: "chart.line.uptrend.xyaxis"
         case .champions: "list.star"
+        case .tft: "hexagon"
         }
     }
 
-    var shortcut: KeyEquivalent {
+    /// The Go menu's ⌘ key; the digits run out after ten screens.
+    var shortcut: KeyEquivalent? {
         switch self {
         case .overview: "1"
         case .history: "2"
@@ -48,6 +51,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .pool: "8"
         case .progress: "9"
         case .champions: "0"
+        case .tft: nil
         }
     }
 }
@@ -68,6 +72,8 @@ final class Navigation {
     var championsQuery = ""
     /// Which game the open champion's runes and build are for: `.summonersRift` (ranked) or `.aram`.
     var championsMode: GameMode = .summonersRift
+    /// The TFT comp that's open (nil follows the top of the list).
+    var selectedDeck: String?
 
     /// Opens a champion's page on the Champions screen, in `position` or the role it's played most.
     func showChampion(_ champion: Int, position: MetaPosition? = nil) {
@@ -96,6 +102,7 @@ struct RootView: View {
                 sidebarRow(.history)
                 sidebarRow(.lookup)
                 sidebarRow(.champions)
+                sidebarRow(.tft)
                 sidebarRow(.pool)
                 sidebarRow(.progress)
                 Section("Match") {
@@ -143,7 +150,7 @@ struct RootView: View {
 
     private func isNow(_ item: SidebarItem) -> Bool {
         switch item {
-        case .overview, .history, .lookup, .pool, .progress, .champions: false
+        case .overview, .history, .lookup, .pool, .progress, .champions, .tft: false
         case .draft: monitor.phase == .champSelect
         case .players: monitor.phase.isInGame && monitor.live == nil
         case .plan: monitor.phase.isInGame && monitor.live != nil
@@ -167,6 +174,8 @@ struct RootView: View {
             return monitor.status == .demo ? "Sample player" : monitor.me?.riotID ?? ""
         case .champions:
             return "Ranked Solo/Duo · Emerald and above"
+        case .tft:
+            return "Teamfight Tactics · from OP.GG"
         case .draft:
             guard monitor.screen == .champSelect else { return "" }
             return [champion, monitor.myPosition?.label, monitor.queueName].compactMap { $0 }.joined(separator: " · ")
@@ -202,6 +211,8 @@ struct RootView: View {
             ProgressScreen()
         case .champions:
             ChampionsView()
+        case .tft:
+            TFTView()
         case .draft:
             if monitor.screen == .champSelect {
                 DraftView()
