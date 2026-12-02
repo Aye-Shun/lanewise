@@ -466,7 +466,7 @@ struct OverlaySettings: View {
             } header: {
                 Text("Look")
             } footer: {
-                Text("Positions are remembered separately for Summoner's Rift, ARAM and Arena. For the most reliable overlay, set League to Borderless.")
+                Text("Positions are remembered separately for Summoner's Rift, ARAM and Arena. The tiles sit above the game in Full Screen, Borderless and Windowed mode.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
         }
@@ -552,6 +552,7 @@ struct ReleaseNotesView: View {
             "Next Item now also says which skill to level next, from OP.GG's order for your champion and the points the game reports, and Level up when a point is waiting",
             "Lane matchup shows what your opponent usually builds: their keystone, core items and spells",
             "Tell your team about the spells you've timed: marking an enemy spell puts the spells that are down, and the game time each is back, on the clipboard, so you only open chat and paste. ⌃⇧C copies them again, and Settings → Overlay has a switch for each",
+            "The HUD and the Lanes tile now show over League in Full Screen mode, not only in Borderless and Windowed. A tile whose saved spot is off the screen at the game's resolution is brought back onto it",
             "Update from inside the app: Settings → General → Updates (or Lanewise → Check for Updates…) finds a newer version, downloads it, replaces this copy and reopens. No more GitHub or Terminal",
             "Draft warns as champ select starts when League has no free rune page slot, so you can make room before you lock in",
             "Champion Pool: click a champion to open its page in Champions",

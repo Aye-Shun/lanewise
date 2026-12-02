@@ -359,6 +359,40 @@ extension SnapshotRunner.Delegate {
         ["overlays-aram", "loading-aram"].contains(scene) ? .aramMayhem : .ranked
     }
 
+    /// Diagnostic: an overlay window is above a full-screen game (over the shield of a captured display) and can join
+    /// another app's full-screen Space, and a tile left off the screen by a resolution change is brought back.
+    @MainActor
+    static func overlayWindowTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let window = OverlayWindow(content: Text("x"))
+        let shield: Int = Int(CGShieldingWindowLevel())
+        let behavior: NSWindow.CollectionBehavior = window.collectionBehavior
+        let joins: Bool = behavior.contains(.canJoinAllSpaces) && behavior.contains(.fullScreenAuxiliary)
+        let passive: Bool = window.styleMask.contains(.nonactivatingPanel) && !window.canBecomeKey && !window.hidesOnDeactivate
+        let aboveGame: Bool = window.level.rawValue > shield && window.level.rawValue > NSWindow.Level.screenSaver.rawValue
+        check("overlay above full screen", aboveGame && joins && passive,
+              "level \(window.level.rawValue), the display shield is \(shield) and the screen saver level \(NSWindow.Level.screenSaver.rawValue); joins every Space and full-screen apps: \(joins); never takes focus: \(passive)")
+        window.close()
+
+        // A 1512 x 982 desktop, then the game switches the display to 1280 x 800.
+        let desktop = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let game = CGRect(x: 0, y: 0, width: 1280, height: 800)
+        let lanes = CGRect(x: 1082, y: 700, width: 360, height: 242)   // top-right of the desktop
+        let hud = CGRect(x: 10, y: 400, width: 196, height: 258)       // down the left edge
+        let unmoved: Bool = OverlayWindow.onScreen(lanes, screens: [desktop]) == lanes && OverlayWindow.onScreen(hud, screens: [game]) == hud
+        let moved: CGRect = OverlayWindow.onScreen(lanes, screens: [game])
+        let movedOK: Bool = game.contains(moved) && moved.size == lanes.size && moved.maxX == game.maxX && moved.maxY == game.maxY
+        // Off every screen: onto the first one. On a second display: left there. Taller than the screen: its top stays in view.
+        let lost: CGRect = OverlayWindow.onScreen(CGRect(x: 5000, y: -900, width: 196, height: 258), screens: [game])
+        let second = CGRect(x: 1280, y: 0, width: 1920, height: 1080)
+        let onSecond = CGRect(x: 1400, y: 500, width: 196, height: 258)
+        let tall: CGRect = OverlayWindow.onScreen(CGRect(x: -20, y: 100, width: 196, height: 900), screens: [game])
+        let edgesOK: Bool = game.contains(lost) && OverlayWindow.onScreen(onSecond, screens: [game, second]) == onSecond
+            && tall.maxY == game.maxY && tall.minX == game.minX
+        check("overlay kept on screen", unmoved && movedOK && edgesOK,
+              "a tile that fits stays put; Lanes at \(Int(lanes.minX)),\(Int(lanes.minY)) on a 1512 x 982 desktop moves to \(Int(moved.minX)),\(Int(moved.minY)) when the game runs at 1280 x 800; one off every screen comes back to \(Int(lost.minX)),\(Int(lost.minY)); a second display is left alone")
+    }
+
     /// Diagnostic: the line ⌃⇧C copies for team chat, on a tracker of its own (the clipboard is never touched here).
     @MainActor
     static func spellTimerChatTest() {
@@ -728,6 +762,7 @@ extension SnapshotRunner.Delegate {
         }
         skillOrderTest()
         spellTimerChatTest()
+        overlayWindowTest()
         // The first release's fields are still required: a player without a team fails the snapshot, as before.
         check("required fields", (try? decoder.decode(LiveGameData.self, from: Data(#"{"allPlayers": [{"championName": "Ahri", "items": [], "scores": {}}]}"#.utf8))) == nil,
               "a player without a team is rejected")
