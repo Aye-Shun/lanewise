@@ -181,8 +181,9 @@ play; closing its window doesn't stop it. Use **Preview** in the toolbar (Draft,
 and ARAM Mayhem) to try every screen and the overlay without a game.
 
 **Overlay tips**
-- The tiles sit above the game in **Full Screen**, **Borderless** and **Windowed** mode. If Full Screen runs
-  the game at a different resolution, a tile whose saved spot would be off the screen is moved back onto it.
+- The tiles, and what holding Tab adds, sit above the game in **Full Screen**, **Borderless** and **Windowed**
+  mode. If Full Screen runs the game at a different resolution, a tile whose saved spot would be off the screen
+  is moved back onto it, and the Tab section goes beside the HUD when there is no room under it.
 - If the HUD doesn't appear in game, turn off *Settings → Overlay → Hide when League isn't in front*.
 
 **Shortcuts**

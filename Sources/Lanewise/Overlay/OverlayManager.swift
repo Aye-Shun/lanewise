@@ -208,9 +208,17 @@ final class OverlayManager {
         if desired.contains(where: { $0.window == .hudTab }) {
             let hud = window(for: .hud)
             let tab = window(for: .hudTab)
-            if !tab.isVisible {
-                let anchor = hud.frame
-                tab.setFrameTopLeftPoint(NSPoint(x: anchor.minX, y: hudShown ? anchor.minY - 6 : anchor.maxY))
+            if hudShown {
+                // Under the HUD, or beside it when the screen ends first (a full-screen game at a lower resolution
+                // leaves less room below). Looked at again once the tile has its real size.
+                let screen = hud.screen?.frame ?? NSScreen.main?.frame ?? hud.frame
+                let wanted = OverlayWindow.tabOrigin(hud: hud.frame, tabSize: tab.frame.size, screen: screen)
+                let moved = abs(tab.frame.minX - wanted.x) > 0.5 || abs(tab.frame.maxY - wanted.y) > 0.5
+                if !tab.isVisible || (moved && !isMoveMode) { tab.setFrameTopLeftPoint(wanted) }
+            } else {
+                // On its own (ARAM): where the HUD would be, and wholly on the screen.
+                if !tab.isVisible { tab.setFrameTopLeftPoint(NSPoint(x: hud.frame.minX, y: hud.frame.maxY)) }
+                if !isMoveMode { tab.keepOnScreen() }
             }
             if hudShown && tab.parent == nil {
                 hud.addChildWindow(tab, ordered: .above)
@@ -335,6 +343,22 @@ final class OverlayWindow: NSPanel {
         let highest = best.maxY - frame.height
         result.origin.y = highest < best.minY ? highest : min(max(frame.minY, best.minY), highest)
         return result
+    }
+
+    /// The top-left corner for the Tab section: hanging under the HUD when that fits on the HUD's screen, otherwise
+    /// beside it (to the right, or to the left when the HUD is at the right edge) with the top edges level, lowered
+    /// only as far as the tile needs to fit. With no room anywhere it stays under the HUD.
+    static func tabOrigin(hud: CGRect, tabSize: CGSize, screen: CGRect, gap: CGFloat = 6) -> CGPoint {
+        let under = CGPoint(x: hud.minX, y: hud.minY - gap)
+        if under.y - tabSize.height >= screen.minY { return under }
+        var top = hud.maxY
+        if top - tabSize.height < screen.minY { top = screen.minY + tabSize.height }
+        top = min(top, screen.maxY)
+        let right = hud.maxX + gap
+        if right + tabSize.width <= screen.maxX { return CGPoint(x: right, y: top) }
+        let left = hud.minX - gap - tabSize.width
+        if left >= screen.minX { return CGPoint(x: left, y: top) }
+        return under
     }
 
     /// Moves the tile back onto a screen if part of it is off every one of them.

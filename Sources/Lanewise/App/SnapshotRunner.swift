@@ -389,6 +389,21 @@ extension SnapshotRunner.Delegate {
         let tall: CGRect = OverlayWindow.onScreen(CGRect(x: -20, y: 100, width: 196, height: 900), screens: [game])
         let edgesOK: Bool = game.contains(lost) && OverlayWindow.onScreen(onSecond, screens: [game, second]) == onSecond
             && tall.maxY == game.maxY && tall.minX == game.minX
+        // Holding Tab: the Tab section hangs under the HUD when there is room, and goes beside it when the screen ends first.
+        let tabSize = CGSize(width: 196, height: 290)
+        let roomy: CGPoint = OverlayWindow.tabOrigin(hud: hud, tabSize: tabSize, screen: desktop)
+        let lowHUD = CGRect(x: 10, y: 200, width: 196, height: 258)
+        let beside: CGPoint = OverlayWindow.tabOrigin(hud: lowHUD, tabSize: tabSize, screen: game)
+        let rightHUD = CGRect(x: 1074, y: 100, width: 196, height: 258)
+        let leftOf: CGPoint = OverlayWindow.tabOrigin(hud: rightHUD, tabSize: tabSize, screen: game)
+        let shortHUD = CGRect(x: 10, y: 20, width: 196, height: 100)
+        let lowered: CGPoint = OverlayWindow.tabOrigin(hud: shortHUD, tabSize: tabSize, screen: game)
+        func fits(_ origin: CGPoint) -> Bool { game.contains(CGRect(x: origin.x, y: origin.y - tabSize.height, width: tabSize.width, height: tabSize.height)) }
+        let underOK: Bool = roomy == CGPoint(x: 10, y: 394)
+        let besideOK: Bool = beside == CGPoint(x: 212, y: 458) && leftOf == CGPoint(x: 872, y: 358) && lowered == CGPoint(x: 212, y: 290)
+        let allFit: Bool = fits(beside) && fits(leftOf) && fits(lowered)
+        check("Tab section on screen", underOK && besideOK && allFit,
+              "under the HUD at \(Int(roomy.x)),\(Int(roomy.y)) when there is room; with the HUD low on a 1280 x 800 screen it goes beside it at \(Int(beside.x)),\(Int(beside.y)), left of a HUD at the right edge at \(Int(leftOf.x)),\(Int(leftOf.y)); all of it on screen: \(allFit)")
         check("overlay kept on screen", unmoved && movedOK && edgesOK,
               "a tile that fits stays put; Lanes at \(Int(lanes.minX)),\(Int(lanes.minY)) on a 1512 x 982 desktop moves to \(Int(moved.minX)),\(Int(moved.minY)) when the game runs at 1280 x 800; one off every screen comes back to \(Int(lost.minX)),\(Int(lost.minY)); a second display is left alone")
     }
