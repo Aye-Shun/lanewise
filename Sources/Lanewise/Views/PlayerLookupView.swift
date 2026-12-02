@@ -7,15 +7,17 @@ struct PlayerLookupView: View {
 
     var body: some View {
         @Bindable var lookup = lookup
+        // More than one Riot ID in the field (the champ select chat, pasted): look the whole lobby up.
+        let pasted = LobbyPaste.riotIDs(from: lookup.query)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondaryLabel)
-                TextField("Riot ID, like Name#TAG", text: $lookup.query)
+                TextField("Riot ID, like Name#TAG, or paste the champ select chat", text: $lookup.query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
-                    .onSubmit { Task { await lookup.search() } }
+                    .onSubmit { submit(pasted) }
                 if usesOPGG { regionPicker }
-                Button("Look Up") { Task { await lookup.search() } }
+                Button(pasted.count > 1 ? "Look Up \(pasted.count) Players" : "Look Up") { submit(pasted) }
                     .disabled(lookup.query.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(10)
@@ -23,20 +25,47 @@ struct PlayerLookupView: View {
             .padding(.horizontal, 20)
             .padding(.top, 16)
 
-            if !lookup.recent.isEmpty {
-                HStack(spacing: 12) {
-                    Text("Recent").font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel)
-                    ForEach(lookup.recent.prefix(5), id: \.self) { riotID in
-                        Button(riotID) { Task { await lookup.search(riotID) } }
-                            .buttonStyle(.link)
-                            .font(.system(size: 12))
-                    }
-                }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
+            shortcuts("Favourites", lookup.favorites, symbol: "star.fill")
+            shortcuts("Recent", lookup.recent.filter { !lookup.isFavorite($0) }, symbol: nil)
+
+            if !lookup.lobby.isEmpty {
+                LobbySection()
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
             }
 
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func submit(_ pasted: [String]) {
+        Task {
+            if pasted.count > 1 {
+                await lookup.searchLobby(pasted)
+            } else {
+                await lookup.search()
+            }
+        }
+    }
+
+    /// A row of players one click away: the pinned ones, then the recent ones that aren't pinned.
+    @ViewBuilder private func shortcuts(_ title: String, _ riotIDs: [String], symbol: String?) -> some View {
+        if !riotIDs.isEmpty {
+            HStack(spacing: 12) {
+                HStack(spacing: 3) {
+                    if let symbol { Image(systemName: symbol).font(.system(size: 9)) }
+                    Text(title).font(.system(size: 11))
+                }
+                .foregroundStyle(Palette.secondaryLabel)
+                ForEach(riotIDs.prefix(6), id: \.self) { riotID in
+                    Button(riotID) { Task { await lookup.search(riotID) } }
+                        .buttonStyle(.link)
+                        .font(.system(size: 12))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 8)
         }
     }
 
@@ -63,10 +92,16 @@ struct PlayerLookupView: View {
     @ViewBuilder private var content: some View {
         switch lookup.state {
         case .idle:
-            ContentUnavailableView("Look Up a Player", systemImage: "magnifyingglass",
-                                   description: Text(usesOPGG
-                                       ? "League isn't running, so Lanewise asks OP.GG. Pick the player's region, then enter their Riot ID."
-                                       : "Enter a Riot ID to see their rank, recent games and champion pool."))
+            if lookup.lobby.isEmpty {
+                ContentUnavailableView("Look Up a Player", systemImage: "magnifyingglass",
+                                       description: Text(usesOPGG
+                                           ? "League isn't running, so Lanewise asks OP.GG. Pick the player's region, then enter their Riot ID, or paste the champ select chat to look everyone up."
+                                           : "Enter a Riot ID to see their rank, recent games and champion pool, or paste the champ select chat to look everyone up."))
+            } else {
+                Text("Select a player above to see their games.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.secondaryLabel)
+            }
         case .searching(let riotID):
             VStack(spacing: 10) {
                 ProgressView()
@@ -89,7 +124,97 @@ struct PlayerLookupView: View {
     }
 }
 
+/// The players of a pasted lobby: rank, recent results and most-played champions, each a click away from their page.
+private struct LobbySection: View {
+    @Environment(PlayerLookupStore.self) private var lookup
+
+    var body: some View {
+        let found = lookup.lobby.filter { if case .found = $0.status { return true } else { return false } }.count
+        InsetSection("Lobby", trailing: "\(found) of \(lookup.lobby.count) found", accessory: {
+            Button("Clear") { lookup.clearLobby() }
+                .controlSize(.small)
+        }) {
+            ForEach(Array(lookup.lobby.enumerated()), id: \.element.id) { index, entry in
+                if index > 0 { RowDivider(inset: 44) }
+                LobbyRow(entry: entry, selected: lookup.foundProfile?.riotID?.caseInsensitiveCompare(entry.riotID) == .orderedSame)
+                    .contentShape(Rectangle())
+                    .onTapGesture { Task { await lookup.search(entry.riotID) } }
+                    .accessibilityAddTraits(.isButton)
+            }
+        }
+    }
+}
+
+private struct LobbyRow: View {
+    let entry: PlayerLookupStore.LobbyEntry
+    let selected: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            switch entry.status {
+            case .loading:
+                ProgressView().controlSize(.small).frame(width: 26, height: 26)
+                name
+                Spacer()
+            case .notFound:
+                missing("person.crop.circle.badge.questionmark", "No player with this Riot ID")
+            case .failed(let message):
+                missing("exclamationmark.triangle", message)
+            case .found(let profile):
+                found(profile)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(minHeight: 40)
+        .background(selected ? Color.accentColor.opacity(0.18) : .clear)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var name: some View {
+        Text(entry.riotID).font(.system(size: 13, weight: .medium)).lineLimit(1)
+    }
+
+    @ViewBuilder private func missing(_ symbol: String, _ text: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 15)).foregroundStyle(Palette.secondaryLabel).frame(width: 26, height: 26)
+        name
+        Spacer()
+        Text(text).font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel).lineLimit(1)
+    }
+
+    @ViewBuilder private func found(_ profile: PlayerProfile) -> some View {
+        let insight = PlayerInsight(profile: profile, championId: nil, mapId: nil)
+        Avatar(url: DataDragon.shared.profileIcon(profile.summoner?.profileIconId), size: 26)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(profile.riotID ?? entry.riotID).font(.system(size: 13, weight: .medium)).lineLimit(1)
+            if let level = profile.level {
+                Text("Level \(level)").font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel)
+            }
+        }
+        .frame(minWidth: 150, maxWidth: .infinity, alignment: .leading)
+        RankLabel(rank: profile.solo, queue: "Solo").frame(width: 190, alignment: .leading)
+        // The client's lookup comes with recent games; OP.GG's profile alone doesn't.
+        VStack(alignment: .leading, spacing: 1) {
+            if insight.recent.games > 0 {
+                RatedPercent(value: insight.recent.winrate, games: insight.recent.games)
+                Text("last \(insight.recent.games) games").font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel)
+            } else {
+                Text("—").foregroundStyle(Palette.tertiaryLabel)
+            }
+        }
+        .frame(width: 96, alignment: .leading)
+        HStack(spacing: 4) {
+            ForEach(insight.championPool, id: \.champion) { pick in
+                Avatar(champion: pick.champion, size: 22)
+                    .help("\(DataDragon.shared.champion(pick.champion)?.name ?? "") · \(pick.games) games")
+            }
+        }
+        .frame(width: 78, alignment: .leading)
+        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.tertiaryLabel)
+    }
+}
+
 private struct LookupHeader: View {
+    @Environment(PlayerLookupStore.self) private var lookup
     let profile: PlayerProfile
     /// Set when the answer came from OP.GG.
     var region: String?
@@ -105,6 +230,19 @@ private struct LookupHeader: View {
                     if let subtitle {
                         Text(subtitle).font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel)
                     }
+                }
+                if let riotID = profile.riotID {
+                    let pinned = lookup.isFavorite(riotID)
+                    Button {
+                        lookup.toggleFavorite(riotID)
+                    } label: {
+                        Image(systemName: pinned ? "star.fill" : "star")
+                            .font(.system(size: 14))
+                            .foregroundStyle(pinned ? Palette.caution : Palette.secondaryLabel)
+                    }
+                    .buttonStyle(.plain)
+                    .help(pinned ? "Remove from Favourites" : "Add to Favourites")
+                    .accessibilityLabel(pinned ? "Remove from Favourites" : "Add to Favourites")
                 }
                 Spacer()
                 VStack(alignment: .leading, spacing: 6) {

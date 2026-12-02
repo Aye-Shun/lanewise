@@ -73,6 +73,13 @@ enum UpdateDiagnostics {
         let blockersOK: Bool = source?.contains("built from source") == true && moved?.contains("Applications folder") == true && locked != nil
         check("update blockers", blockersOK, "built from source, opened from a download without moving it, and a folder it can't change each get a reason")
 
+        // The notification for a new version: once per version, and only with its setting on.
+        let announces: Bool = AppUpdater.shouldAnnounce("1.4.0", lastAnnounced: nil, enabled: true)
+            && AppUpdater.shouldAnnounce("1.4.1", lastAnnounced: "1.4.0", enabled: true)
+        let silent: Bool = !AppUpdater.shouldAnnounce("1.4.0", lastAnnounced: "1.4.0", enabled: true)
+            && !AppUpdater.shouldAnnounce("1.4.0", lastAnnounced: nil, enabled: false)
+        check("update notification", announces && silent, "a new version is announced once; the same one again, or with the setting off, isn't")
+
         // The real thing, read only: nothing is saved and nothing is downloaded.
         do {
             if let latest = try await AppUpdater.fetchLatest(current: "0.0.1") {

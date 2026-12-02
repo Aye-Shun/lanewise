@@ -152,10 +152,10 @@ like, as a notification.
 | | |
 |---|---|
 | ![Match History](docs/screenshots/match-history.png) | **Match History.** The last-game summary with its grade, then your recent games with result, champion, queue, KDA, CS/min, spells, keystone and items. Filter by Ranked, Normal or ARAM, load older games, and select one to see both teams, its grade and its timeline. |
-| ![Player Lookup](docs/screenshots/player-lookup.png) | **Player Lookup.** Search any Riot ID for their rank, recent games, most-played champions and full game details. Open it for anyone in your lobby from the Players screen. Without League running, pick a region and Lanewise asks OP.GG instead. |
-| ![Champions](docs/screenshots/champions.png) | **Champions** (⌘0). OP.GG's tier list for each role: tier, win, pick and ban rate, and how far each champion moved since last patch. Order it by any of them or search every role at once. Select a champion for its runes (with *Apply to Client*), spells, skill order, common build and hardest matchups. It needs no game, and no League client except for *Apply to Client*. |
+| ![Player Lookup](docs/screenshots/player-lookup.png) | **Player Lookup.** Search any Riot ID for their rank, recent games, most-played champions and full game details. Paste the champ select chat (*Name #TAG joined the lobby*) to look up the whole lobby at once, and star a player to keep them in Favourites. Open it for anyone in your lobby from the Players screen. Without League running, pick a region and Lanewise asks OP.GG instead. |
+| ![Champions](docs/screenshots/champions.png) | **Champions** (⌘0). OP.GG's tier list for each role: tier, win, pick and ban rate, and how far each champion moved since last patch. Order it by any of them or search every role at once, with the biggest movers of the patch above the list. Select a champion for its runes (with *Apply to Client*), spells, skill order, common build (with *Add to Shop*) and hardest matchups, for ranked or for ARAM. It needs no game, and no League client except for *Apply to Client* and *Add to Shop*. |
 | ![Champion Pool](docs/screenshots/champion-pool.png) | **Champion Pool** (⌘8). Your champions by role from your recent games and mastery, which of them are strong this patch, and which drag your results down. It loads up to 60 of your recent games only when you open it. |
-| ![Progress](docs/screenshots/progress.png) | **Progress** (⌘9). How you're trending: a win-rate calendar, a skill radar, your duo partners and an improvement challenge, described below. |
+| ![Progress](docs/screenshots/progress.png) | **Progress** (⌘9). How you're trending: your LP over time, a win-rate calendar, a skill radar, your duo partners and an improvement challenge, described below. |
 | ![Draft](docs/screenshots/draft.png) | **Draft** (champ select). The loadout described above, plus scouting for both teams. Ranked champ select hides your teammates' names, so they're looked up at the loading screen. |
 | ![Players](docs/screenshots/players.png) | **Players** (loading screen). Both teams as tables: rank, recent win rate and KDA, stats on their current champion, mastery, recent form and notes. Select a player for their Solo and Flex rank, last 10 games and champion pool. |
 | ![Game Plan](docs/screenshots/game-plan.png) | **Game Plan.** The HUD's content at a larger size, for a second screen, with your lane matchup (and what your opponent usually builds) and situational items. |
@@ -163,6 +163,10 @@ like, as a notification.
 | ![Settings](docs/screenshots/settings.png) | **Settings.** Open at login, which rank builds come from, what to import when you lock in, auto-accept, notifications, the HUD's sections and look. |
 
 What's on **Progress**:
+
+- **LP over time:** your position on the ladder game by game, for Solo/Duo and Flex, worked back from your
+  rank now with the LP change Lanewise recorded after each ranked game. It only knows the games played while
+  Lanewise was running.
 
 - **Win-rate calendar and skill radar:** the last weeks day by day, and how you fight, farm and keep vision
   over your last 20 games.
@@ -221,11 +225,12 @@ yourself.
 | [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | Champion, item, rune and summoner spell data and icons. The data files of the current patch are kept on this Mac (in its caches folder), so Lanewise still has them when it opens at login before the network is up; a launch only asks for the patch number. |
 | [CommunityDragon](https://communitydragon.org) | Icons for rune stat shards, which Data Dragon doesn't include. |
 | Discord app (local socket on this Mac) | Rich Presence, only if you turn on Discord status: your champion, mode and game time, sent to the Discord app running on this Mac and nowhere else. |
-| [GitHub](https://github.com/Aye-Shun/lanewise/releases) | Updates. Lanewise asks GitHub for this repository's latest release, once a day at most and never during a game or champ select (Settings → General → *Check for updates automatically*), and downloads `Lanewise.zip` from that release only when you click Update. Nothing about you or your games is sent. |
+| [GitHub](https://github.com/Aye-Shun/lanewise/releases) | Updates. Lanewise asks GitHub for this repository's latest release, once a day at most and never during a game or champ select (Settings → General → *Check for updates automatically*), and downloads `Lanewise.zip` from that release only when you click Update. A notification says when a newer version is out, once per version. Nothing about you or your games is sent. |
 
 **What Lanewise changes in the client**, each only when its setting is on: its own "Lanewise: *champion*"
 rune page and item set, and your summoner spells, when you lock in (or the rune page when you click
-*Apply to Client*, or a top player's runes and items when you click *Use these runes and items*); and accepting
+*Apply to Client*, the item set when you click *Add to Shop*, or a top player's runes and items when you click
+*Use these runes and items*); and accepting
 a match when auto-accept is on. It never sends your client
 credentials anywhere, and there are no accounts or analytics. When you click Update, Lanewise replaces its own
 app with the newer one: the download must come from this repository's releases over HTTPS, be Lanewise, be a
@@ -264,15 +269,16 @@ swift run Lanewise --snapshot /tmp/draft.png --scene draft --appearance light
 ```
 
 Snapshot scenes: `overview`, `history`, `history-detail`, `history-timeline`, `lookup`, `lookup-opgg`,
-`lookup-states`, `pool`, `progress`, `champions`, `champions-search`, `draft`, `draft-noslot`, `pickboard`, `situational`,
+`lookup-lobby`, `lookup-states`, `pool`, `progress`, `champions`, `champions-search`, `champions-aram`, `draft`,
+`draft-noslot`, `pickboard`, `situational`,
 `probuilds`, `players`, `players-inspector`, `plan`, `plan-loading`, `scoreboard`, `settings`,
 `settings-general`, `overlays`, `overlays-aram`, `loading`, `loading-aram`, `menubar`, `tilt`. These render offscreen, without opening any
 windows. `--sort meta|matchup|teamFit|mine` picks the pick board's order in `pickboard`.
 
 Diagnostic scenes print checks instead of rendering: `window-sizing`, `tab-stress` (overlay sizing),
 `timer-test` (spell timers), `objective-test` (objective timers), `decode-test` (the Live Client,
-analysis, matchup, augment and lane meta payloads decode, the tier list's order and search, the skill to level
-next, the spell timers' chat line and how the clipboard follows it, the preview's event log, and the static data read back from disk), `opgg-test` (OP.GG answers, and an answer kept on disk is used when it can't be reached),
+analysis, matchup, augment and lane meta payloads decode, the tier list's order, search and movers, the LP
+graph, the pasted lobby, the skill to level next, the spell timers' chat line and how the clipboard follows it, the preview's event log, and the static data read back from disk), `opgg-test` (OP.GG answers, and an answer kept on disk is used when it can't be reached),
 `mode-test` (which queue is which game mode), `session-test` (the session store: recording, saving and the sample day),
 `grade-test` (the sample games' grades), `discord-test` (the Rich Presence payloads for each preview phase,
 without connecting) and `update-test` (the updater: version numbers, what it offers and what it refuses; its
@@ -304,7 +310,7 @@ Sources/Lanewise/
                 build progress, skill order, spell timers, farm benchmark
   MenuBar/      today's session, break reminder, Discord status
   Model/        player profiles, stats, tags, premades, match history, champion pool,
-                duo partners, challenges
+                duo partners, challenges, LP history, pasted lobbies
   Services/     GameMonitor (polling and state), profile loader, account data, match history,
                 player lookup, post-game summary, session history, game timelines, notifications,
                 login item and the updater

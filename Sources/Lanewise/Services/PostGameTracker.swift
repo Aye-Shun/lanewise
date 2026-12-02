@@ -120,10 +120,7 @@ final class PostGameTracker {
 
     /// Position on the ladder: 100 LP per division below Master, plain LP from Master up.
     static func ladderPoints(_ rank: RankInfo) -> Int? {
-        let tiers = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER"]
-        guard let tier = tiers.firstIndex(of: rank.tier) else { return nil }
-        if tier >= 7 { return 7 * 400 + rank.leaguePoints }
-        let division = ["IV": 0, "III": 1, "II": 2, "I": 3][rank.division] ?? 0
-        return tier * 400 + division * 100 + rank.leaguePoints
+        // One ladder for the LP change recorded here and the LP graph that reads it back.
+        LPHistory.ladderPoints(rank)
     }
 }

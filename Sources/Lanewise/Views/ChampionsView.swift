@@ -80,6 +80,13 @@ private struct TierListPane: View {
             .padding(.top, 12)
             .padding(.bottom, 10)
 
+            if !searching {
+                let movers = TierList.movers(store.laneMeta[navigation.championsRole] ?? [])
+                if !movers.up.isEmpty || !movers.down.isEmpty {
+                    MoversStrip(up: movers.up, down: movers.down) { open($0) }
+                }
+            }
+
             header(searching)
             Rectangle().fill(Palette.separator).frame(height: 1)
             content(searching)
@@ -236,6 +243,49 @@ private struct TierRow: View {
     }
 }
 
+/// Who climbed and who fell the most in this role since last patch, each a click away from its page.
+private struct MoversStrip: View {
+    let up: [LaneMetaEntry]
+    let down: [LaneMetaEntry]
+    let open: (LaneMetaEntry) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Biggest movers this patch").font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.secondaryLabel)
+            if !up.isEmpty { row(up) }
+            if !down.isEmpty { row(down) }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func row(_ entries: [LaneMetaEntry]) -> some View {
+        HStack(spacing: 12) {
+            ForEach(entries, id: \.self) { entry in
+                Button {
+                    open(entry)
+                } label: {
+                    HStack(spacing: 4) {
+                        Avatar(champion: entry.champion, size: 20)
+                        MovementMark(movement: TierList.movement(entry))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(label(entry))
+                .accessibilityLabel(label(entry))
+            }
+        }
+    }
+
+    private func label(_ entry: LaneMetaEntry) -> String {
+        let name = DataDragon.shared.champion(entry.champion)?.name ?? "Champion"
+        let places = TierList.movement(entry) ?? 0
+        return "\(name): \(places > 0 ? "up" : "down") \(abs(places)) places, now \(entry.rank.map { "number \($0)" } ?? "unranked")"
+    }
+}
+
 /// How far a champion moved up or down the tier list since last patch: ▲ 3, ▼ 2, "new" for one that wasn't listed, and
 /// nothing for one that stayed put.
 private struct MovementMark: View {
@@ -263,27 +313,31 @@ private struct MovementMark: View {
 
 private struct ChampionPage: View {
     @Environment(MetaStore.self) private var store
+    @Environment(Navigation.self) private var navigation
     let ref: ChampionRef
 
     var body: some View {
-        let mode = ChampionsView.mode
-        let load = store.champion(ref.champion, ref.position, mode)
+        // Ranked on the Rift in the chosen role, or ARAM, which has no roles.
+        let aram = navigation.championsMode == .aram
+        let mode: GameMode = aram ? .aram : ChampionsView.mode
+        let position: MetaPosition? = aram ? nil : ref.position
+        let load = store.champion(ref.champion, position, mode)
         DetailPage {
             ChampionHeaderSection(ref: ref, entry: store.laneMetaEntry(ref.champion, ref.position),
-                                  roles: TierList.roles(of: ref.champion, in: store.laneMeta))
+                                  roles: TierList.roles(of: ref.champion, in: store.laneMeta), aram: aram, aramMeta: aram ? load?.value : nil)
             RunesSection(champion: ref.champion, load: load, mode: mode, inDraft: false)
             SpellsAndSkillsSection(load: load)
-            CommonBuildSection(load: load, mode: mode)
-            HardestMatchupsSection(ref: ref, load: load)
+            CommonBuildSection(load: load, mode: mode, shopTarget: ShopTarget(champion: ref.champion, position: position))
+            if !aram { HardestMatchupsSection(ref: ref, load: load) }
         }
         // A different champion starts at the top of its page.
         .id(ref)
         // The key carries the build tier, so the page asks again when Builds from changes or your rank arrives.
-        .task(id: MetaStore.championKey(ref.champion, ref.position, mode)) {
+        .task(id: MetaStore.championKey(ref.champion, position, mode)) {
             // Clicking down the list asks OP.GG only about the champion you stop on.
             try? await Task.sleep(for: .milliseconds(200))
             guard !Task.isCancelled else { return }
-            await store.ensureChampion(ref.champion, ref.position, mode)
+            await store.ensureChampion(ref.champion, position, mode)
         }
     }
 }
@@ -295,11 +349,28 @@ private struct ChampionHeaderSection: View {
     let entry: LaneMetaEntry?
     /// Every role OP.GG lists the champion in, most played first.
     let roles: [LaneMetaEntry]
+    /// The page is showing ARAM: the numbers come from the champion's ARAM page (`aramMeta`, once it has loaded).
+    var aram = false
+    var aramMeta: ChampionMeta?
 
     var body: some View {
+        @Bindable var navigation = navigation
         let info = DataDragon.shared.champion(ref.champion)
-        InsetSection("Champion", trailing: entry?.play.map { "\(Format.grouped($0)) games this patch" },
-                     footer: "Tier, win, pick and ban rates are OP.GG's for Emerald and above. Runes and builds follow Builds from in Settings.") {
+        let games: Int? = aram ? aramMeta?.sampleGames : entry?.play
+        InsetSection("Champion", trailing: games.map { "\(Format.grouped($0)) games this patch" },
+                     footer: aram ? "ARAM numbers, runes and builds are OP.GG's for all ranks."
+                                  : "Tier, win, pick and ban rates are OP.GG's for Emerald and above. Runes and builds follow Builds from in Settings.",
+                     accessory: {
+            Picker("Game", selection: $navigation.championsMode) {
+                Text("Ranked").tag(GameMode.summonersRift)
+                Text("ARAM").tag(GameMode.aram)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
+            .help("Runes and builds for ranked Summoner's Rift or for ARAM")
+        }) {
             InsetRow(minHeight: 56) {
                 Avatar(champion: ref.champion, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
@@ -307,23 +378,33 @@ private struct ChampionHeaderSection: View {
                     Text(subtitle(info)).font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel).lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                if roles.count > 1 { rolePicker }
+                if !aram, roles.count > 1 { rolePicker }
             }
             RowDivider(inset: 0)
-            InfoStrip(cells: [
-                .init(value: AnyView(tier), label: "Tier"),
-                .init(value: AnyView(winRate), label: "Win rate"),
-                .init(value: AnyView(Text(Format.percent(entry?.pickRate)).font(.numeral(17))), label: "Pick rate"),
-                .init(value: AnyView(Text(Format.percent(entry?.banRate)).font(.numeral(17))), label: "Ban rate"),
-                .init(value: AnyView(Text(Format.decimal(entry?.kda)).font(.numeral(17))), label: "KDA"),
-            ])
+            if aram {
+                // ARAM has no bans, and OP.GG gives its rates to a whole percent.
+                InfoStrip(cells: [
+                    .init(value: AnyView(tierValue(aramMeta?.tier, rank: nil)), label: "Tier"),
+                    .init(value: AnyView(RatedPercent(value: aramMeta?.winRate, games: aramMeta?.sampleGames ?? 0, size: 17)), label: "Win rate"),
+                    .init(value: AnyView(Text(Format.percent(aramMeta?.pickRate)).font(.numeral(17))), label: "Pick rate"),
+                    .init(value: AnyView(Text(Format.decimal(aramMeta?.averageKDA)).font(.numeral(17))), label: "KDA"),
+                ])
+            } else {
+                InfoStrip(cells: [
+                    .init(value: AnyView(tierValue(entry?.tier, rank: entry?.rank)), label: "Tier"),
+                    .init(value: AnyView(winRate), label: "Win rate"),
+                    .init(value: AnyView(Text(Format.percent(entry?.pickRate)).font(.numeral(17))), label: "Pick rate"),
+                    .init(value: AnyView(Text(Format.percent(entry?.banRate)).font(.numeral(17))), label: "Ban rate"),
+                    .init(value: AnyView(Text(Format.decimal(entry?.kda)).font(.numeral(17))), label: "KDA"),
+                ])
+            }
         }
     }
 
     private func subtitle(_ info: ChampionInfo?) -> String {
-        var parts = [ref.position.label]
+        var parts = [aram ? "ARAM" : ref.position.label]
         if let tags = info?.tags, !tags.isEmpty { parts.append(tags.joined(separator: ", ")) }
-        if let rate = entry?.roleRate { parts.append("\(Format.percent(rate)) of its games") }
+        if !aram, let rate = entry?.roleRate { parts.append("\(Format.percent(rate)) of its games") }
         return parts.joined(separator: " · ")
     }
 
@@ -342,11 +423,11 @@ private struct ChampionHeaderSection: View {
         .help("Roles OP.GG lists this champion in, most played first")
     }
 
-    private var tier: some View {
+    private func tierValue(_ tier: Int?, rank: Int?) -> some View {
         HStack(spacing: 4) {
-            if let tier = entry?.tier, tier <= 2 { Image(systemName: "star.fill").font(.system(size: 9)) }
-            Text(entry?.tier.map(String.init) ?? "—").font(.numeral(17))
-            if let rank = entry?.rank {
+            if let tier, tier <= 2 { Image(systemName: "star.fill").font(.system(size: 9)) }
+            Text(tier.map(String.init) ?? "—").font(.numeral(17))
+            if let rank {
                 Text("#\(rank)").font(.numeral(11, .regular)).foregroundStyle(Palette.secondaryLabel)
             }
         }

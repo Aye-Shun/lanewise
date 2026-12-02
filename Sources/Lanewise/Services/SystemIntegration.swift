@@ -24,6 +24,21 @@ enum Notifier {
     }
 }
 
+extension Notifier {
+    /// Asks for permission if it hasn't been asked yet, then posts: for a notification rare enough that asking at
+    /// launch would be asking too early. A later one with the same `identifier` replaces it.
+    static func postAskingFirst(identifier: String, title: String, body: String) {
+        guard isAvailable else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+        }
+    }
+}
+
 /// "Open at login", through the system's login items.
 @MainActor
 enum LoginItem {

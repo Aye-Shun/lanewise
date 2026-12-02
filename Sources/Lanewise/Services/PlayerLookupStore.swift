@@ -30,6 +30,31 @@ final class PlayerLookupStore {
     /// The esports alias OP.GG lists for the player, if they are a pro.
     private(set) var proName: String?
     private(set) var recent: [String] = UserDefaults.standard.stringArray(forKey: "recentLookups") ?? []
+    /// Players pinned with the star, newest first. Kept in the app's settings.
+    private var savedFavorites: [String] = UserDefaults.standard.stringArray(forKey: "lookupFavorites") ?? []
+    /// A preview's pins: its sample players are never kept.
+    private var previewFavorites: [String] = []
+    static let maxFavorites = 12
+
+    /// One player of a pasted lobby.
+    struct LobbyEntry: Identifiable {
+        enum Status {
+            case loading
+            case found(PlayerProfile)
+            case notFound
+            case failed(String)
+        }
+
+        let riotID: String
+        var status: Status = .loading
+
+        var id: String { riotID.lowercased() }
+    }
+
+    /// The players of the last pasted lobby, in the order they were pasted; empty when there is none.
+    private(set) var lobby: [LobbyEntry] = []
+    /// Counts lobby searches, so answers for an older paste are dropped.
+    @ObservationIgnored private var lobbyToken = 0
     /// Counts searches, so an answer that arrives after a newer search started (or the field was edited) is dropped.
     @ObservationIgnored private var searchToken = 0
 
@@ -137,6 +162,92 @@ final class PlayerLookupStore {
     static func failureState(_ error: Error, riotID: String) -> State {
         if case OPGGClient.OPGGError.notFound = error { return .notFound(riotID) }
         return .failed(OPGGLookup.message(for: error))
+    }
+
+    // MARK: - Favourites
+
+    var favorites: [String] {
+        GameMonitor.shared.status == .demo ? previewFavorites : savedFavorites
+    }
+
+    func isFavorite(_ riotID: String) -> Bool {
+        favorites.contains { $0.caseInsensitiveCompare(riotID) == .orderedSame }
+    }
+
+    /// Pins a player, or unpins one that is pinned. The newest pin comes first; the oldest goes when there are too many.
+    func toggleFavorite(_ riotID: String) {
+        let updated = Self.toggled(riotID, in: favorites)
+        if GameMonitor.shared.status == .demo {
+            previewFavorites = updated
+        } else {
+            savedFavorites = updated
+            UserDefaults.standard.set(updated, forKey: "lookupFavorites")
+        }
+    }
+
+    static func toggled(_ riotID: String, in list: [String]) -> [String] {
+        var updated = list
+        if let index = updated.firstIndex(where: { $0.caseInsensitiveCompare(riotID) == .orderedSame }) {
+            updated.remove(at: index)
+        } else {
+            updated.insert(riotID, at: 0)
+            if updated.count > maxFavorites { updated.removeLast(updated.count - maxFavorites) }
+        }
+        return updated
+    }
+
+    // MARK: - A pasted lobby
+
+    /// Looks up every player of a pasted lobby, one after the other, filling the list in as the answers arrive: through
+    /// the League client, or OP.GG (in the chosen region) when League isn't running. Nothing here is remembered.
+    func searchLobby(_ riotIDs: [String]) async {
+        lobbyToken += 1
+        let token = lobbyToken
+        lobby = riotIDs.prefix(LobbyPaste.limit).map { LobbyEntry(riotID: $0) }
+        let monitor = GameMonitor.shared
+        let region = AppSettings.shared.effectiveLookupRegion
+        for riotID in lobby.map(\.riotID) {
+            guard let hash = riotID.lastIndex(of: "#") else { continue }
+            let name = String(riotID[..<hash])
+            let tag = String(riotID[riotID.index(after: hash)...])
+            let status: LobbyEntry.Status
+            switch monitor.status {
+            case .demo:
+                if let puuid = DemoData.puuid(forRiotID: riotID), let profile = DemoData.scenario().profiles[puuid] {
+                    status = .found(profile)
+                } else {
+                    status = .notFound
+                }
+            case .connected:
+                if let puuid = await monitor.lookupPUUID(gameName: name, tagLine: tag), let client = monitor.lcu {
+                    if let profile = try? await ProfileLoader(client: client).load(puuid: puuid) {
+                        status = .found(profile)
+                    } else {
+                        status = .failed("Couldn't load this player from the League client.")
+                    }
+                } else {
+                    status = .notFound
+                }
+            case .searching:
+                do {
+                    status = .found(try await OPGGLookup.profile(gameName: name, tagLine: tag, region: region).profile)
+                } catch {
+                    if case OPGGClient.OPGGError.notFound = error {
+                        status = .notFound
+                    } else {
+                        status = .failed(OPGGLookup.message(for: error))
+                    }
+                }
+            }
+            // A newer paste (or Clear) took over meanwhile.
+            guard token == lobbyToken else { return }
+            if let index = lobby.firstIndex(where: { $0.riotID == riotID }) { lobby[index].status = status }
+        }
+    }
+
+    func clearLobby() {
+        lobbyToken += 1
+        lobby = []
     }
 
     /// Snapshots only: shows a state without searching.

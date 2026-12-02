@@ -91,6 +91,22 @@ enum TierList {
         return sorted.map(\.entry)
     }
 
+    /// The champions of a role that climbed and fell the most places since last patch, the biggest move first.
+    /// A champion that wasn't listed last patch has no move to speak of.
+    static func movers(_ entries: [LaneMetaEntry], count: Int = 4) -> (up: [LaneMetaEntry], down: [LaneMetaEntry]) {
+        var moved: [(entry: LaneMetaEntry, places: Int)] = []
+        for entry in entries {
+            if let places = movement(entry), places != 0 { moved.append((entry, places)) }
+        }
+        let ordered = moved.sorted { first, second in
+            if abs(first.places) != abs(second.places) { return abs(first.places) > abs(second.places) }
+            return (first.entry.rank ?? Int.max) < (second.entry.rank ?? Int.max)
+        }
+        let up = ordered.filter { $0.places > 0 }.prefix(count).map(\.entry)
+        let down = ordered.filter { $0.places < 0 }.prefix(count).map(\.entry)
+        return (Array(up), Array(down))
+    }
+
     /// The roles OP.GG lists a champion in, most played first.
     static func roles(of champion: Int, in laneMeta: [MetaPosition: [LaneMetaEntry]]) -> [LaneMetaEntry] {
         var found: [LaneMetaEntry] = []
