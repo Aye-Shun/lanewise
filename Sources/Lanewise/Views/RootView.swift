@@ -66,6 +66,8 @@ final class Navigation {
     var championsRole: MetaPosition = .top
     var championsSort: TierListSort = .tier
     var championsQuery = ""
+    /// Which game the open champion's runes and build are for: `.summonersRift` (ranked) or `.aram`.
+    var championsMode: GameMode = .summonersRift
 
     /// Opens a champion's page on the Champions screen, in `position` or the role it's played most.
     func showChampion(_ champion: Int, position: MetaPosition? = nil) {
@@ -73,6 +75,7 @@ final class Navigation {
         selectedChampion = ChampionRef(champion: champion, position: role)
         championsRole = role
         championsQuery = ""
+        championsMode = .summonersRift
         selection = .champions
     }
 }

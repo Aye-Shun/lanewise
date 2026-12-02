@@ -195,12 +195,30 @@ final class AppUpdater {
         guard monitor.status != .demo, !monitor.phase.isInGame, monitor.phase != .champSelect else { return }
         if let lastChecked, Date().timeIntervalSince(lastChecked) < Self.checkInterval { return }
         await check()
+        if case .available(let update) = state { announce(update) }
         if case .failed = state {
             state = .idle
             // Not again until tomorrow: a network that blocks GitHub shouldn't be asked on every phase change.
             lastChecked = Date()
             UserDefaults.standard.set(lastChecked, forKey: "updateLastChecked")
         }
+    }
+
+    /// Whether the automatic check should post a notification for `version`: once per version, and only with the
+    /// setting on.
+    static func shouldAnnounce(_ version: String, lastAnnounced: String?, enabled: Bool) -> Bool {
+        enabled && version != lastAnnounced
+    }
+
+    /// A notification that a newer version is out, once for each version. Clicking it opens Lanewise, where Overview
+    /// has the Update button.
+    private func announce(_ update: AppUpdate) {
+        let defaults = UserDefaults.standard
+        let last = defaults.string(forKey: "updateAnnouncedVersion")
+        guard Self.shouldAnnounce(update.version, lastAnnounced: last, enabled: AppSettings.shared.notifyUpdates) else { return }
+        defaults.set(update.version, forKey: "updateAnnouncedVersion")
+        Notifier.postAskingFirst(identifier: "lanewise-update", title: "Lanewise \(update.version) is available",
+                                 body: "Open Lanewise and click Update and Reopen.")
     }
 
     // MARK: - Installing

@@ -156,6 +156,9 @@ struct GeneralSettings: View {
             Section {
                 UpdateRow()
                 Toggle("Check for updates automatically", isOn: $settings.checksForUpdates)
+                if settings.checksForUpdates {
+                    Toggle("Notify me when an update is out", isOn: $settings.notifyUpdates)
+                }
             } header: {
                 Text("Updates")
             } footer: {
@@ -546,6 +549,15 @@ struct PrivacySettings: View {
 
 struct ReleaseNotesView: View {
     private let releases: [(String, [String])] = [
+        ("1.4", [
+            "LP over time: Progress now opens with a graph of your ladder position game by game, worked back from your rank with the LP change of each ranked game Lanewise recorded. Solo/Duo and Flex",
+            "ARAM on champion pages: switch any champion's page in Champions between Ranked and ARAM for its ARAM runes, spells, skill order and build",
+            "Add to Shop: put any champion's build into League's in-game shop from its page in Champions, not only when you lock in",
+            "Biggest movers this patch: who climbed and who fell the most in each role, above the tier list",
+            "Look up a whole lobby: paste the champ select chat into Player Lookup and every player is looked up, with rank, recent results and most-played champions",
+            "Favourites in Player Lookup: star a player to keep them one click away",
+            "A notification when a newer Lanewise is out (once per version; Settings → General → Updates)",
+        ]),
         ("1.3", [
             "Champions (⌘0): OP.GG's tier list for every role, with each champion's tier, win, pick and ban rate and how far it moved since last patch. Order it your way, or search every role at once",
             "Open any champion from the list for its runes (with Apply to Client), spells, skill order, build and hardest matchups. It works with no game running, and without League for everything but Apply to Client",

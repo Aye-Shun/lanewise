@@ -245,6 +245,14 @@ final class GameMonitor {
         try await RunePageWriter(client: client).apply(page, championName: championName)
     }
 
+    /// Writes a champion's common build into the in-game shop as Lanewise's item set (it replaces the one Lanewise
+    /// added before; the player's own sets stay). Called only on a click.
+    func applyItemSet(_ meta: ChampionMeta, champion: ChampionInfo, position: MetaPosition?, mode: GameMode) async throws {
+        guard let client else { throw LocalAPIError.notConnected }
+        guard let summonerId = me?.summonerId else { throw LocalAPIError.noData }
+        try await ItemSetWriter(client: client).apply(meta, champion: champion, position: position, mode: mode, summonerId: summonerId)
+    }
+
     /// Looks again whether League has room for Lanewise's rune page (champ select only). Draft asks when champ select
     /// starts and, while the warning is up, every few seconds, so deleting a page in League clears it.
     func checkRunePageSlot() async {

@@ -414,45 +414,104 @@ struct SkillMatrix: View {
     }
 }
 
+/// A champion (and the role its build is for) whose common build can be put into the in-game shop from this section.
+struct ShopTarget: Equatable {
+    var champion: Int
+    var position: MetaPosition?
+}
+
 struct CommonBuildSection: View {
+    @Environment(GameMonitor.self) private var monitor
     let load: MetaLoad<ChampionMeta>?
     let mode: GameMode
+    /// Set where the section offers Add to Shop (the Champions screen). In champ select the build goes in on lock-in.
+    var shopTarget: ShopTarget?
+
+    @State private var shopState: ShopState = .idle
+
+    enum ShopState: Equatable {
+        case idle, adding, added, failed(String)
+    }
 
     var body: some View {
         InsetSection(mode.isAram ? "Common ARAM build" : "Common build", footer: footer) {
-            switch load {
-            case .loaded(let meta)?:
-                let rows: [(String, OPItemSet?)] = [("Start", meta.starter), ("Core", meta.core), ("Boots", meta.boots)]
-                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    if let set = row.1, !set.items.isEmpty {
-                        if index > 0 { RowDivider() }
-                        itemSetRow(row.0, set)
-                    }
+            content
+        }
+        .onChange(of: shopTarget) { _, _ in shopState = .idle }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch load {
+        case .loaded(let meta)?:
+            let rows: [(String, OPItemSet?)] = [("Start", meta.starter), ("Core", meta.core), ("Boots", meta.boots)]
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if let set = row.1, !set.items.isEmpty {
+                    if index > 0 { RowDivider() }
+                    itemSetRow(row.0, set)
                 }
-                ForEach(Array(zip(["Item 4", "Item 5", "Item 6"], [meta.fourth, meta.fifth, meta.sixth])), id: \.0) { title, options in
-                    if !options.isEmpty {
-                        RowDivider()
-                        InsetRow(minHeight: 40) {
-                            label(title)
-                            HStack(spacing: 14) {
-                                ForEach(Array(options.prefix(3).enumerated()), id: \.offset) { _, option in
-                                    if let id = option.items.first {
-                                        HStack(spacing: 4) {
-                                            ItemIcon(id: id, size: 28)
-                                            Text(Format.percent(option.pickRate)).font(.system(size: 11)).monospacedDigit()
-                                                .foregroundStyle(Palette.secondaryLabel)
-                                        }
+            }
+            ForEach(Array(zip(["Item 4", "Item 5", "Item 6"], [meta.fourth, meta.fifth, meta.sixth])), id: \.0) { title, options in
+                if !options.isEmpty {
+                    RowDivider()
+                    InsetRow(minHeight: 40) {
+                        label(title)
+                        HStack(spacing: 14) {
+                            ForEach(Array(options.prefix(3).enumerated()), id: \.offset) { _, option in
+                                if let id = option.items.first {
+                                    HStack(spacing: 4) {
+                                        ItemIcon(id: id, size: 28)
+                                        Text(Format.percent(option.pickRate)).font(.system(size: 11)).monospacedDigit()
+                                            .foregroundStyle(Palette.secondaryLabel)
                                     }
                                 }
                             }
                         }
                     }
                 }
-            case .failed(let message)?:
-                InsetRow { Text(message).font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel) }
-            default:
-                LoadingRow()
             }
+            if let shopTarget, let info = DataDragon.shared.champion(shopTarget.champion) {
+                RowDivider(inset: 0)
+                shopRow(meta, shopTarget, info)
+            }
+        case .failed(let message)?:
+            InsetRow { Text(message).font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel) }
+        default:
+            LoadingRow()
+        }
+    }
+
+    /// Add to Shop: the build as a "Lanewise: <champion>" item set in League's in-game shop.
+    private func shopRow(_ meta: ChampionMeta, _ target: ShopTarget, _ info: ChampionInfo) -> some View {
+        InsetRow {
+            Text("Puts this build into the in-game shop as “Lanewise: \(info.name)”, in place of the set Lanewise added before. Your own item sets stay.")
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.secondaryLabel)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            switch shopState {
+            case .adding: ProgressView().controlSize(.small)
+            case .added:
+                Label("In the shop", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Palette.positive)
+            case .failed(let message):
+                Text(message).font(.system(size: 11)).foregroundStyle(Palette.negative).lineLimit(2)
+            case .idle: EmptyView()
+            }
+            Button("Add to Shop") {
+                shopState = .adding
+                Task {
+                    do {
+                        try await monitor.applyItemSet(meta, champion: info, position: target.position, mode: mode)
+                        shopState = .added
+                    } catch {
+                        shopState = .failed(error.localizedDescription)
+                    }
+                }
+            }
+            .controlSize(.small)
+            .disabled(shopState == .adding || monitor.status != .connected)
+            .help(monitor.status == .connected ? "Add this build to League's in-game shop" : "Connect to League to add it")
         }
     }
 

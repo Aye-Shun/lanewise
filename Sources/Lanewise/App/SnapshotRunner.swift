@@ -4,8 +4,8 @@ import SwiftUI
 /// Renders screens with demo data to PNG files without showing any window, for checking the
 /// UI without a running game: `Lanewise --snapshot out.png --scene draft`.
 ///
-/// Scenes: overview, history, history-detail, history-timeline, lookup, lookup-opgg, lookup-states, pool, progress,
-/// champions, champions-search, draft, draft-noslot, pickboard, situational, probuilds, players, players-inspector, plan,
+/// Scenes: overview, history, history-detail, history-timeline, lookup, lookup-opgg, lookup-lobby, lookup-states,
+/// pool, progress, champions, champions-search, champions-aram, draft, draft-noslot, pickboard, situational, probuilds, players, players-inspector, plan,
 /// plan-loading, scoreboard, settings, settings-general, overlays, overlays-aram, loading, loading-aram, menubar, tilt.
 /// Diagnostics (they print instead of rendering): timer-test, tab-stress, window-sizing, objective-test,
 /// decode-test, opgg-test, mode-test, session-test, grade-test, discord-test, update-test (and update-install-test,
@@ -281,12 +281,43 @@ enum SnapshotRunner {
                 navigation.selection = .plan
                 size.height = 1000
             case "pool": navigation.selection = .pool
-            case "champions", "champions-search":
+            case "champions", "champions-search", "champions-aram":
                 navigation.selection = .champions
-                size.height = 1180
+                size.height = 1240
+            case "lookup-lobby":
+                // The champ select chat, pasted: the sample team of five, and one Riot ID nobody has.
+                navigation.selection = .lookup
+                let chat = ["Noxian Axe #TOP1", "Insec Pending #LEE", "Moonlit Fox #NA1", "Get Excited #BOOM", "Lantern Please #HOOK", "Nobody Home #NOPE"]
+                    .map { "\($0) joined the lobby" }.joined(separator: "\n")
+                let lookup = PlayerLookupStore.shared
+                await lookup.searchLobby(LobbyPaste.riotIDs(from: chat))
+                // A pin, which a preview keeps in memory only.
+                if !lookup.isFavorite("Windwall#YAS") { lookup.toggleFavorite("Windwall#YAS") }
+                await lookup.search("Moonlit Fox#NA1")
+                lookup.query = chat
+                var lobbyURLs: [URL?] = []
+                for entry in lookup.lobby {
+                    guard case .found(let profile) = entry.status else { continue }
+                    lobbyURLs.append(DataDragon.shared.profileIcon(profile.summoner?.profileIconId))
+                    let pool = PlayerInsight(profile: profile, championId: nil, mapId: nil).championPool
+                    lobbyURLs += pool.map { DataDragon.shared.championIcon($0.champion) }
+                }
+                if let store = lookup.history {
+                    lobbyURLs += store.games.flatMap(\.me.items).map { DataDragon.shared.itemIcon($0) }
+                    lobbyURLs += store.games.map { DataDragon.shared.championIcon($0.me.championId) }
+                    if let first = store.games.first {
+                        navigation.selectedGame = first.gameId
+                        await store.loadDetail(first.gameId)
+                    }
+                }
+                let lobbyWarm = Set(lobbyURLs.compactMap { $0 })
+                await withTaskGroup(of: Void.self) { group in
+                    for url in lobbyWarm { group.addTask { _ = await ImageCache.shared.image(for: url) } }
+                }
+                size.height = 1100
             case "progress":
                 navigation.selection = .progress
-                size = CGSize(width: 1100, height: 1400)
+                size = CGSize(width: 1100, height: 1760)
             case "scoreboard": navigation.selection = .scoreboard
             case "players-inspector":
                 navigation.selection = .players
@@ -357,6 +388,71 @@ extension SnapshotRunner.Delegate {
 
     static func mode(_ scene: String) -> GameMonitor.DemoMode {
         ["overlays-aram", "loading-aram"].contains(scene) ? .aramMayhem : .ranked
+    }
+
+    /// Diagnostic: the LP graph's line, worked back from a rank with each game's LP change.
+    @MainActor
+    static func lpHistoryTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func game(_ id: Int, hoursAgo: Double, lp: Int?, queue: Int = 420, remake: Bool = false) -> SessionStore.Game {
+            SessionStore.Game(id: id, endedAt: now.addingTimeInterval(-hoursAgo * 3600), championId: 103, queueId: queue, win: (lp ?? 0) > 0,
+                              remake: remake, lpDelta: lp, kills: 0, deaths: 0, assists: 0, cs: 0, durationSec: 1800, visionScore: nil, damage: nil)
+        }
+        // Newest first: +20, −18, +21, then a Flex game, a remake and a game whose LP never arrived, then +22.
+        let games: [SessionStore.Game] = [
+            game(1, hoursAgo: 1, lp: 20), game(2, hoursAgo: 2, lp: -18), game(3, hoursAgo: 3, lp: 21), game(4, hoursAgo: 4, lp: 19, queue: 440),
+            game(5, hoursAgo: 5, lp: 0, remake: true), game(6, hoursAgo: 6, lp: nil), game(7, hoursAgo: 7, lp: 22),
+        ]
+        let goldOne = RankInfo(tier: "GOLD", division: "I", leaguePoints: 43, wins: 0, losses: 0)
+        let solo = LPHistory(games: games, queue: LPHistory.soloQueue, current: goldOne)
+        let ids: [Int] = solo.points.map(\.id)
+        let after: [Int] = solo.points.map(\.after)
+        let began = LPHistory.rank(at: solo.start)
+        let soloOK: Bool = ids == [7, 3, 2, 1] && after == [1520, 1541, 1523, 1543] && solo.start == 1498 && solo.net == 45 && solo.isAbsolute
+        check("LP graph", soloOK && began.title == "Gold II" && began.lp == 98,
+              "Gold I 43 LP now, four ranked games back: \(after) on the ladder, from \(began.title) \(began.lp) LP, net \(solo.net)")
+        // No rank to start from: the running total from zero. Flex is its own ladder.
+        let unranked = LPHistory(games: games, queue: LPHistory.soloQueue, current: nil)
+        let totals: [Int] = unranked.points.map(\.after)
+        let flex = LPHistory(games: games, queue: LPHistory.flexQueue, current: RankInfo(tier: "SILVER", division: "IV", leaguePoints: 19, wins: 0, losses: 0))
+        let otherOK: Bool = totals == [22, 43, 25, 45] && unranked.start == 0 && !unranked.isAbsolute && flex.points.map(\.after) == [819] && flex.start == 800
+        check("LP graph without a rank, and Flex", otherOK, "running total \(totals); Flex: \(flex.points.map(\.after)) from \(flex.start)")
+        let apex = LPHistory.rank(at: 3112)
+        let namesOK: Bool = LPHistory.shortRank(at: 1543) == "G1" && LPHistory.shortRank(at: 1200) == "G4" && LPHistory.shortRank(at: 2900) == "M+"
+            && apex.title == "Master+" && apex.lp == 312
+        let lines: [Int] = LPHistory.gridLines(lowest: 1210, highest: 2390)
+        check("LP graph ranks and lines", namesOK && LPHistory.gridLines(lowest: 1484, highest: 1557) == [1500] && lines == [1400, 1600, 1800, 2000, 2200],
+              "1543 is \(LPHistory.shortRank(at: 1543)), 3112 is \(apex.title) \(apex.lp) LP; lines for a wide range: \(lines)")
+        let ladderOK: Bool = PostGameTracker.ladderPoints(goldOne) == LPHistory.ladderPoints(goldOne) && LPHistory.ladderPoints(goldOne) == 1543
+        check("LP graph uses the recorder's ladder", ladderOK, "Gold I 43 LP is \(LPHistory.ladderPoints(goldOne) ?? -1) for both")
+    }
+
+    /// Diagnostic: Riot IDs out of a pasted champ select chat, and pinning players.
+    @MainActor
+    static func lobbyPasteTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let chat = "Moonlit Fox #NA1 joined the lobby\nNoxian Axe #TOP1 joined the lobby\nInsec Pending #LEE joined the lobby"
+        let lines: [String] = LobbyPaste.riotIDs(from: chat)
+        let joined: [String] = LobbyPaste.riotIDs(from: chat.replacingOccurrences(of: "\n", with: " "))
+        let expected: [String] = ["Moonlit Fox#NA1", "Noxian Axe#TOP1", "Insec Pending#LEE"]
+        let listed: [String] = LobbyPaste.riotIDs(from: "Faker#KR1 Hide on bush#KR1, Lee Sin Main # EUW")
+        let listedOK: Bool = listed == ["Faker#KR1", "Hide on bush#KR1", "Lee Sin Main#EUW"]
+        check("lobby paste", lines == expected && joined == expected && listedOK,
+              "\(lines.count) players from the chat, the same when its lines run together; a plain list gives \(listed)")
+        let once: [String] = LobbyPaste.riotIDs(from: "A B#NA1\na b#na1\nC#EUW")
+        let many: Int = LobbyPaste.riotIDs(from: (1...14).map { "Player \($0)#NA1" }.joined(separator: "\n")).count
+        let edgesOK: Bool = once == ["A B#NA1", "C#EUW"] && many == LobbyPaste.limit && LobbyPaste.riotIDs(from: "no ids here").isEmpty
+            && !LobbyPaste.isLobby("Hide on bush#KR1") && LobbyPaste.riotIDs(from: "Name#TOOLONGTAG").isEmpty
+        check("lobby paste edges", edgesOK, "a name pasted twice counts once (\(once)), \(many) of 14 kept, one Riot ID is not a lobby")
+
+        // Pinning: newest first, whatever the capitals, and the oldest goes when there are too many.
+        var pins: [String] = []
+        for index in 1...PlayerLookupStore.maxFavorites + 2 { pins = PlayerLookupStore.toggled("Player\(index)#NA1", in: pins) }
+        let capped: Bool = pins.count == PlayerLookupStore.maxFavorites && pins.first == "Player\(PlayerLookupStore.maxFavorites + 2)#NA1" && !pins.contains("Player1#NA1")
+        let unpinned: [String] = PlayerLookupStore.toggled("player5#na1", in: pins)
+        check("lookup favourites", capped && unpinned.count == pins.count - 1 && !unpinned.contains("Player5#NA1"),
+              "\(pins.count) pins kept of \(PlayerLookupStore.maxFavorites + 2), newest first; unpinning ignores capitals")
     }
 
     /// Diagnostic: an overlay window is above a full-screen game (over the shield of a captured display) and can join
@@ -549,6 +645,10 @@ extension SnapshotRunner.Delegate {
         check("tier list search", searchOK,
               "“a” from Support finds \(everyRole), “dar” from Mid finds \(darius), punctuation ignored: \(punctuation)")
         let ahri: Int = DataDragon.shared.champion(named: "Ahri")?.key ?? 0
+        // Yasuo fell five places and Zed one; nobody climbed.
+        let movers = TierList.movers(lanes[.mid] ?? [])
+        let fallers: [String] = movers.down.map { name($0.champion) ?? "?" }
+        check("tier list movers", movers.up.isEmpty && fallers == ["Yasuo", "Zed"], "up: none, down: \(fallers)")
         let roles: [MetaPosition] = TierList.roles(of: ahri, in: lanes).map(\.position)
         let rolesOK: Bool = roles == [MetaPosition.mid] && TierList.roles(of: -1, in: lanes).isEmpty
         check("tier list roles", rolesOK, "Ahri is listed in \(roles.map(\.label))")
@@ -778,6 +878,8 @@ extension SnapshotRunner.Delegate {
         skillOrderTest()
         spellTimerChatTest()
         overlayWindowTest()
+        lpHistoryTest()
+        lobbyPasteTest()
         // The first release's fields are still required: a player without a team fails the snapshot, as before.
         check("required fields", (try? decoder.decode(LiveGameData.self, from: Data(#"{"allPlayers": [{"championName": "Ahri", "items": [], "scores": {}}]}"#.utf8))) == nil,
               "a player without a team is rejected")

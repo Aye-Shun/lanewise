@@ -149,6 +149,8 @@ final class AppSettings {
     var autoCopySpellTimers: Bool { didSet { defaults.set(autoCopySpellTimers, forKey: "autoCopySpellTimers") } }
     /// Ask GitHub once a day whether a newer Lanewise is out. Installing it always takes a click.
     var checksForUpdates: Bool { didSet { defaults.set(checksForUpdates, forKey: "checksForUpdates") } }
+    /// A notification when the daily check finds a newer Lanewise (once per version).
+    var notifyUpdates: Bool { didSet { defaults.set(notifyUpdates, forKey: "notifyUpdates") } }
     /// OP.GG region for Player Lookup when League isn't running; nil follows the account's region.
     var lookupRegion: String? { didSet { Self.store(lookupRegion, "lookupRegion", defaults) } }
     var lastKnownRegion: String? { didSet { Self.store(lastKnownRegion, "lastKnownRegion", defaults) } }
@@ -219,6 +221,7 @@ final class AppSettings {
         spellTimerHotkey = d.object(forKey: "spellTimerHotkey") as? Bool ?? true
         autoCopySpellTimers = d.object(forKey: "autoCopySpellTimers") as? Bool ?? true
         checksForUpdates = d.object(forKey: "checksForUpdates") as? Bool ?? true
+        notifyUpdates = d.object(forKey: "notifyUpdates") as? Bool ?? true
         lookupRegion = d.string(forKey: "lookupRegion")
         lastKnownRegion = d.string(forKey: "lastKnownRegion")
         showSituationalItems = d.object(forKey: "showSituationalItems") as? Bool ?? true
