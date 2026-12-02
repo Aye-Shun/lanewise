@@ -14,8 +14,9 @@ final class HotKeys {
     /// Hotkeys that exist only during a game, and whether we're in one.
     private var inGameIDs: [UInt32] = []
     private var inGameActive = false
-    /// Which in-game hotkeys (the bookmark one, the Dragon and Baron ones) `inGameIDs` was registered for.
-    private var inGameWanted = (bookmark: false, objectives: false)
+    /// Which in-game hotkeys (the bookmark one, the Dragon and Baron ones, the spell timers one) `inGameIDs` was
+    /// registered for.
+    private var inGameWanted = (bookmark: false, objectives: false, timers: false)
 
     /// ⌃⇧O turns the whole overlay on/off, ⌃⇧M toggles move mode for placing panels.
     static func registerDefaults() {
@@ -49,14 +50,15 @@ final class HotKeys {
         if let reference = references.removeValue(forKey: id) { UnregisterEventHotKey(reference) }
     }
 
-    /// ⌃⇧B marks a moment, ⌃⇧D and ⌃⇧N mark a Dragon or Baron kill. These are system-wide, so they
-    /// are only held while a game is on and are released at once afterwards.
+    /// ⌃⇧B marks a moment, ⌃⇧D and ⌃⇧N mark a Dragon or Baron kill, ⌃⇧C copies the enemy spell timers for
+    /// team chat. These are system-wide, so they are only held while a game is on and are released at once afterwards.
     func setInGameHotkeys(_ active: Bool) {
         let settings = AppSettings.shared
-        let wanted = (bookmark: active && settings.bookmarkHotkey, objectives: active && settings.objectiveHotkeys)
+        let wanted = (bookmark: active && settings.bookmarkHotkey, objectives: active && settings.objectiveHotkeys,
+                      timers: active && settings.spellTimerHotkey)
         // Already in this state with every key held (this runs on each in-game phase change): nothing to
         // release or register again. A key another app holds is missing from the count, so it is retried.
-        let expected = (wanted.bookmark ? 1 : 0) + (wanted.objectives ? 2 : 0)
+        let expected = (wanted.bookmark ? 1 : 0) + (wanted.objectives ? 2 : 0) + (wanted.timers ? 1 : 0)
         if active == inGameActive, wanted == inGameWanted, inGameIDs.count == expected { return }
         inGameActive = active
         inGameWanted = wanted
@@ -74,6 +76,9 @@ final class HotKeys {
         if wanted.objectives {
             add(kVK_ANSI_D) { LiveEventLog.shared.toggleObjectiveMark(baron: false) }
             add(kVK_ANSI_N) { LiveEventLog.shared.toggleObjectiveMark(baron: true) }
+        }
+        if wanted.timers {
+            add(kVK_ANSI_C) { CooldownTracker.shared.copyChatLine() }
         }
     }
 

@@ -50,7 +50,7 @@ enum OverlayPanelKind: String, CaseIterable, Identifiable {
         case .scout: "Each lane's two players with rank, win rate and notes. Shown at the loading screen, and in game while Tab is held."
         case .cooldowns: "Click an enemy's summoner spell when you see it cast; it counts down live."
         case .gold: "Item gold against your lane opponent, plus team totals."
-        case .build: "The next item in a common build, adjusted to what you own."
+        case .build: "The next item in a common build, adjusted to what you own, and the skill to level next."
         case .farm: "A small row with your CS per minute, total CS and share of lane minions."
         case .objectives: "When Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces. Once a Dragon, Elder Dragon or Baron row says Up, click it to mark a kill you saw."
         case .augments: "ARAM Mayhem only: augments that perform well on your champion, from OP.GG, as a reference list."
@@ -138,6 +138,17 @@ final class AppSettings {
             HotKeys.shared.refreshInGameHotkeys()
         }
     }
+    /// ⌃⇧C copies the enemy spells that are down, and when they're back, for team chat (registered only during a game).
+    var spellTimerHotkey: Bool {
+        didSet {
+            defaults.set(spellTimerHotkey, forKey: "spellTimerHotkey")
+            HotKeys.shared.refreshInGameHotkeys()
+        }
+    }
+    /// Marking (or clearing) an enemy spell puts the spells that are down, and when they're back, on the clipboard.
+    var autoCopySpellTimers: Bool { didSet { defaults.set(autoCopySpellTimers, forKey: "autoCopySpellTimers") } }
+    /// Ask GitHub once a day whether a newer Lanewise is out. Installing it always takes a click.
+    var checksForUpdates: Bool { didSet { defaults.set(checksForUpdates, forKey: "checksForUpdates") } }
     /// OP.GG region for Player Lookup when League isn't running; nil follows the account's region.
     var lookupRegion: String? { didSet { Self.store(lookupRegion, "lookupRegion", defaults) } }
     var lastKnownRegion: String? { didSet { Self.store(lastKnownRegion, "lastKnownRegion", defaults) } }
@@ -205,6 +216,9 @@ final class AppSettings {
         showGameGrade = d.object(forKey: "showGameGrade") as? Bool ?? true
         recordTimeline = d.object(forKey: "recordTimeline") as? Bool ?? true
         bookmarkHotkey = d.object(forKey: "bookmarkHotkey") as? Bool ?? true
+        spellTimerHotkey = d.object(forKey: "spellTimerHotkey") as? Bool ?? true
+        autoCopySpellTimers = d.object(forKey: "autoCopySpellTimers") as? Bool ?? true
+        checksForUpdates = d.object(forKey: "checksForUpdates") as? Bool ?? true
         lookupRegion = d.string(forKey: "lookupRegion")
         lastKnownRegion = d.string(forKey: "lastKnownRegion")
         showSituationalItems = d.object(forKey: "showSituationalItems") as? Bool ?? true

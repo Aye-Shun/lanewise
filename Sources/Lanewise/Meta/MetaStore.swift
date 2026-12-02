@@ -69,7 +69,7 @@ final class MetaStore {
     ]
 
     private static let laneMetaFields = MetaPosition.allCases.map {
-        "data.positions.\($0.rawValue)[].{champion,play,win_rate,pick_rate,ban_rate,role_rate,tier,rank,rank_prev_patch,is_rip}"
+        "data.positions.\($0.rawValue)[].{champion,play,win,win_rate,pick_rate,ban_rate,role_rate,tier,rank,rank_prev_patch,is_rip,kda}"
     }
 
     private static let augmentFields = ["data.augments[].{id,name,desc,tier,performance,popular}"]
@@ -196,6 +196,10 @@ final class MetaStore {
         primaryPositions = best.mapValues(\.0)
     }
 
+    /// The last try for the lane meta failed and there is none from before: it isn't loading, it's unavailable (and is
+    /// tried again after `retryAfter`).
+    var laneMetaFailed: Bool { laneMeta.isEmpty && laneMetaFailedAt != nil }
+
     func laneMetaEntry(_ champion: Int, _ position: MetaPosition) -> LaneMetaEntry? {
         laneMeta[position]?.first { $0.champion == champion }
     }
@@ -274,10 +278,12 @@ final class MetaStore {
         for position in MetaPosition.allCases {
             result[position] = (response.data?.positions?[position.rawValue] ?? []).compactMap(\.value).compactMap { entry in
                 guard let name = entry.champion, let key = DataDragon.shared.champion(named: name)?.key else { return nil }
+                // OP.GG rounds `win_rate` to a whole percent; wins over games tells 51.3% from 50.6%.
                 return LaneMetaEntry(champion: key, position: position, tier: entry.tier, rank: entry.rank,
-                                     rankPrevPatch: entry.rankPrevPatch, play: entry.play, winRate: entry.winRate,
+                                     rankPrevPatch: entry.rankPrevPatch, play: entry.play,
+                                     winRate: OPStat.rate(win: entry.win, play: entry.play) ?? entry.winRate,
                                      pickRate: entry.pickRate, banRate: entry.banRate, roleRate: entry.roleRate,
-                                     isRip: entry.isRip ?? false)
+                                     isRip: entry.isRip ?? false, kda: entry.kda)
             }
         }
         return result

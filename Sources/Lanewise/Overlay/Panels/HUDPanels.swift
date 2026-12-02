@@ -184,11 +184,43 @@ struct SpellTimersPanel: View {
                         }
                     }
                     if !isHUD || overlay.isMoveMode {
-                        Text("Click a spell when you see it cast").sfont(10).foregroundStyle(Palette.secondaryLabel)
+                        Text(hint)
+                            .sfont(10)
+                            .foregroundStyle(Palette.secondaryLabel)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    // In the window there is room for a button; over the game the shortcut does it, so the tile never grows.
+                    if !isHUD, !CooldownTracker.shared.tracked(enemies: enemies, now: now).isEmpty {
+                        Button("Copy Timers for Chat") { CooldownTracker.shared.copyChatLine() }
+                            .controlSize(.small)
+                            .help("Copies the spells that are down and the game time each is back, to paste into team chat")
+                    }
+                }
+                // What the last copy did, for a moment, on top of the rows (so nothing moves).
+                .overlay {
+                    if let note = CooldownTracker.shared.copyNote(at: context.date) {
+                        Text(note)
+                            .sfont(11, .semibold)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8 * scale)
+                            .padding(.vertical, 4 * scale)
+                            .background(Color.black.opacity(0.85), in: Capsule())
+                            .accessibilityAddTraits(.updatesFrequently)
                     }
                 }
             }
         }
+    }
+
+    /// How to time a spell, and how the timers get to team chat with the settings as they are.
+    private var hint: String {
+        if settings.autoCopySpellTimers {
+            return "Click a spell when you see it cast. Timers are copied for you: paste them into team chat."
+        }
+        if settings.spellTimerHotkey {
+            return "Click a spell when you see it cast. ⌃⇧C copies the timers for team chat."
+        }
+        return "Click a spell when you see it cast"
     }
 
     private func spellButton(_ enemy: LivePlayer, slot: Int, now: Double) -> some View {
@@ -199,7 +231,11 @@ struct SpellTimersPanel: View {
         let side = 26 * scale
 
         return Button {
-            if let spell { tracker.toggle(player: enemy, slot: slot, spell: spell, now: monitor.estimatedGameTime()) }
+            if let spell {
+                tracker.toggle(player: enemy, slot: slot, spell: spell, now: monitor.estimatedGameTime())
+                // With Copy timers as you mark them on, the clipboard now has the line for team chat.
+                tracker.playerChangedTimers()
+            }
         } label: {
             RemoteImage(url: DataDragon.shared.spellIcon(spell), shape: .rounded(6 * scale))
                 .frame(width: side, height: side)

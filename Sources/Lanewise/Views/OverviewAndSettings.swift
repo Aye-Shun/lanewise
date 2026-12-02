@@ -19,6 +19,11 @@ struct OverviewView: View {
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
+            // A newer version is out (or is being installed): the same row as Settings → General → Updates.
+            if AppUpdater.shared.wantsAttention {
+                Section("Update") { UpdateRow() }
+            }
+
             Section("Shortcuts") {
                 LabeledContent("Show gold and items") {
                     HStack(spacing: 6) {
@@ -30,6 +35,14 @@ struct OverviewView: View {
                     LabeledContent("Toggle Next Item") { Keycap(key: settings.shopKeyName) }
                 }
                 LabeledContent("Time an enemy spell") { Text("Click its icon").foregroundStyle(Palette.secondaryLabel) }
+                if settings.autoCopySpellTimers {
+                    LabeledContent("Tell your team about timed spells") {
+                        HStack(spacing: 6) {
+                            Text("paste in chat").font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel)
+                            KeycapRow(keys: ["⌘", "V"])
+                        }
+                    }
+                }
                 LabeledContent("Hide a tile until the next game") { Keycap(key: "×") }
                 LabeledContent("Overlay on or off") { KeycapRow(keys: ["⌃", "⇧", "O"]) }
                 LabeledContent("Arrange panels") { KeycapRow(keys: ["⌃", "⇧", "M"]) }
@@ -39,6 +52,9 @@ struct OverviewView: View {
                 }
                 if settings.bookmarkHotkey {
                     LabeledContent("Mark a moment on the timeline (in game)") { KeycapRow(keys: ["⌃", "⇧", "B"]) }
+                }
+                if settings.spellTimerHotkey {
+                    LabeledContent("Copy enemy spell timers again (in game)") { KeycapRow(keys: ["⌃", "⇧", "C"]) }
                 }
             }
 
@@ -137,6 +153,16 @@ struct GeneralSettings: View {
     var body: some View {
         @Bindable var settings = settings
         Form {
+            Section {
+                UpdateRow()
+                Toggle("Check for updates automatically", isOn: $settings.checksForUpdates)
+            } header: {
+                Text("Updates")
+            } footer: {
+                Text("Lanewise asks GitHub for its latest release: once a day at most, and never during a game or champ select. Nothing is downloaded until you click Update. The new version is then checked, takes the place of this copy, and Lanewise reopens with your settings as they were.")
+                    .foregroundStyle(Palette.secondaryLabel)
+            }
+
             Section {
                 Toggle("Open Lanewise when you log in", isOn: Binding(
                     get: { opensAtLogin },
@@ -413,6 +439,22 @@ struct OverlaySettings: View {
             }
 
             Section {
+                Toggle("Copy timers as you mark them", isOn: $settings.autoCopySpellTimers)
+                Toggle(isOn: $settings.spellTimerHotkey) {
+                    HStack {
+                        Text("Copy them again with a shortcut")
+                        Spacer()
+                        KeycapRow(keys: ["⌃", "⇧", "C"])
+                    }
+                }
+            } header: {
+                Text("Spell timers for team chat")
+            } footer: {
+                Text("When you mark an enemy spell, the spells still down and the game time each is back go on the clipboard, like “Yasuo Flash 12:35, Zed Ignite 14:02”. Open chat in game and paste. A spell that comes back drops off, and the line leaves the clipboard when the game ends. Marking a spell replaces what was on the clipboard; anything you copy afterwards is left alone. The shortcut only works during a game.")
+                    .foregroundStyle(Palette.secondaryLabel)
+            }
+
+            Section {
                 percentSlider("Opacity", value: $settings.overlayOpacity)
                 Picker("Timer format", selection: $settings.cooldownFormat) {
                     ForEach(CooldownFormat.allCases) { Text($0.label).tag($0) }
@@ -424,7 +466,7 @@ struct OverlaySettings: View {
             } header: {
                 Text("Look")
             } footer: {
-                Text("Positions are remembered separately for Summoner's Rift, ARAM and Arena. For the most reliable overlay, set League to Borderless.")
+                Text("Positions are remembered separately for Summoner's Rift, ARAM and Arena. The tiles sit above the game in Full Screen, Borderless and Windowed mode.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
         }
@@ -480,6 +522,7 @@ struct PrivacySettings: View {
         ("square.and.pencil", "Changes to your client", "Its own \"Lanewise: <champion>\" rune page and item set, and your summoner spells, when you lock in (each has its own switch); the rune page when you click Apply to Client; a top player's build as its own rune page and item set (or just the item set) when you click \"Use these runes and items\"; and accepting a match when auto-accept is on. Your other pages and sets are never touched. No accounts, no tracking."),
         ("internaldrive", "Game timelines and results", "Game timelines and your recent results (for the session and Progress) are stored on this Mac, never sent anywhere. The last 50 timelines and 300 results are kept; turn timelines off in General settings."),
         ("bubble.left", "Discord status", "Off unless you turn it on; sent only to the Discord app on this Mac."),
+        ("arrow.down.circle", "Updates", "Lanewise asks GitHub for its latest release, once a day at most (turn that off in General settings), and downloads a new version from there only when you click Update. Nothing about you or your games is sent."),
     ]
 
     var body: some View {
@@ -503,6 +546,17 @@ struct PrivacySettings: View {
 
 struct ReleaseNotesView: View {
     private let releases: [(String, [String])] = [
+        ("1.3", [
+            "Champions (⌘0): OP.GG's tier list for every role, with each champion's tier, win, pick and ban rate and how far it moved since last patch. Order it your way, or search every role at once",
+            "Open any champion from the list for its runes (with Apply to Client), spells, skill order, build and hardest matchups. It works with no game running, and without League for everything but Apply to Client",
+            "Next Item now also says which skill to level next, from OP.GG's order for your champion and the points the game reports, and Level up when a point is waiting",
+            "Lane matchup shows what your opponent usually builds: their keystone, core items and spells",
+            "Tell your team about the spells you've timed: marking an enemy spell puts the spells that are down, and the game time each is back, on the clipboard, so you only open chat and paste. ⌃⇧C copies them again, and Settings → Overlay has a switch for each",
+            "The HUD, the Lanes tile and everything holding Tab adds now show over League in Full Screen mode, not only in Borderless and Windowed. A tile whose saved spot is off the screen at the game's resolution is brought back onto it, and the Tab section goes beside the HUD when there is no room under it",
+            "Update from inside the app: Settings → General → Updates (or Lanewise → Check for Updates…) finds a newer version, downloads it, replaces this copy and reopens. No more GitHub or Terminal",
+            "Draft warns as champ select starts when League has no free rune page slot, so you can make room before you lock in",
+            "Champion Pool: click a champion to open its page in Champions",
+        ]),
         ("1.2.1", [
             "Lane matchup, the pick board's Matchup order and Top players' builds now work for Lee Sin, Master Yi, Xin Zhao, Jarvan IV, Wukong, Nunu, Miss Fortune, Twisted Fate, Dr. Mundo, Tahm Kench, Aurelion Sol and Renata Glasc, as your champion or your lane opponent. OP.GG wanted their names written another way",
             "The pick board's Team fit no longer counts magic damage champions such as Fizz, Akali, Diana and Gwen as physical",

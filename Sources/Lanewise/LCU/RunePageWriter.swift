@@ -51,6 +51,18 @@ struct RunePageWriter {
         }
     }
 
+    /// Whether `apply` has somewhere to put the page: Lanewise's own page from last time (it gets replaced) or a free
+    /// slot. True when the client doesn't say, so nobody is warned on a guess.
+    func hasRoom() async -> Bool {
+        let pages = (try? await client.get("/lol-perks/v1/pages", as: [LCUPerkPage].self)) ?? []
+        let ownID = UserDefaults.standard.object(forKey: Self.pageIDKey) as? Int
+        if let ownID, pages.contains(where: { $0.id == ownID && Self.isOwnName($0.name) && $0.isDeletable != false }) {
+            return true
+        }
+        guard let inventory = try? await client.get("/lol-perks/v1/inventory", as: LCUPerkInventory.self) else { return true }
+        return inventory.canAddCustomPage != false
+    }
+
     private static func isOwnName(_ name: String?) -> Bool {
         guard let name else { return false }
         return name.hasPrefix(namePrefix) || name.hasPrefix(legacyNamePrefix)

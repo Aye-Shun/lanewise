@@ -7,7 +7,7 @@ extension SnapshotHooks {
     /// Lanes and draft track: icons and data for the matchup card, pick board, situational items and top players' builds.
     static func prepareLanes(_ scene: String) async {
         proBuildsOpen = scene == "probuilds"
-        guard ["draft", "champselect", "pickboard", "situational", "probuilds", "plan", "plan-loading"].contains(scene) else { return }
+        guard ["draft", "draft-noslot", "champselect", "pickboard", "situational", "probuilds", "plan", "plan-loading"].contains(scene) else { return }
         let monitor = GameMonitor.shared
         let store = MetaStore.shared
         var urls: [URL?] = []
@@ -18,6 +18,16 @@ extension SnapshotHooks {
             if pickBoardSort == .matchup, let enemy = LanePrediction.laneOpponent(monitor, store),
                let anchor = PickBoard.anchorOpponent(position: position, enemy: enemy.champion, store: store) {
                 await store.ensureMatchup(enemy.champion, anchor, position)
+            }
+        }
+
+        // The matchup card's row for what the lane opponent usually builds.
+        if let opponent = LanePrediction.laneOpponent(monitor, store) {
+            await store.ensureChampion(opponent.champion, opponent.position, monitor.gameMode, sample: .other)
+            if let theirs = store.champion(opponent.champion, opponent.position, monitor.gameMode, sample: .other)?.value {
+                urls += (theirs.core?.items ?? []).map { DataDragon.shared.itemIcon($0) }
+                urls += [theirs.runes?.keystone].compactMap { $0 }.map { DataDragon.shared.runeIcon($0) }
+                urls += (theirs.spells?.ids ?? []).map { DataDragon.shared.spellIcon(DataDragon.shared.spell($0)) }
             }
         }
 

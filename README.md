@@ -5,9 +5,10 @@
 A lightweight, native macOS companion and in-game overlay for League of Legends.
 
 Lanewise sets up your runes, item build and summoner spells when you lock in, helps you pick and scout
-your lane, times enemy summoner spells and objectives, tracks your CS per minute, gold lead and next item
-during the game, and shows your match history with a grade and a timeline for every game, plus how today's
-session and your progress are going. It uses the League client already running on your Mac plus public
+your lane, times enemy summoner spells and objectives, tracks your CS per minute, gold lead, next item and
+next skill during the game, and shows your match history with a grade and a timeline for every game, plus how
+today's session and your progress are going. Between games it has a tier list for every role and the runes,
+build and matchups of any champion. It uses the League client already running on your Mac plus public
 build data. No account, no API key, no Overwolf.
 
 Lanewise was called Recall before version 1.1. If you're upgrading, your settings carry over: quit Recall,
@@ -36,6 +37,11 @@ xattr -dr com.apple.quarantine /Applications/Lanewise.app
 
 Or [build it yourself](#build-from-source).
 
+After that, Lanewise updates itself: when a newer version is out, Overview and **Settings → General → Updates**
+offer it, and *Update and Reopen* downloads it, checks it, puts it in place of the copy you have and reopens
+Lanewise with your settings as they were. *Lanewise → Check for Updates…* (also in the menu bar menu) looks
+right away. This works for the app in your Applications folder; a copy built from source is rebuilt instead.
+
 ## Features
 
 ### Champ select
@@ -48,7 +54,8 @@ When you lock in a champion, Lanewise sets up the common loadout for that champi
 - **Summoner spells:** sets the two common spells, keeping Flash on the key you choose (D or F)
 
 Each part has its own switch in Settings. In ARAM it follows rerolls and swaps. Your own rune pages
-and item sets are never changed.
+and item sets are never changed. If every rune page slot in League is taken, Draft says so as champ select
+starts, while there is still time to delete one.
 
 The **Draft** screen also shows the rune page (with a manual *Apply to Client*), spells, skill order,
 the common build, a scouting table for your team and enemy picks as they lock in. On Summoner's Rift
@@ -61,8 +68,8 @@ you also get ban suggestions and each enemy's likely role and spells, plus:
   champion for you.
 - **Lane matchup:** how your champion fares against your lane opponent (head-to-head win rate and
   games, and who has the edge in lane), with the common runes, core items, spells and skill order for
-  that matchup and a tip about the opponent. Until the lanes are known, the opponent is predicted from
-  the enemy picks. The tip is only shown before the game; once the game is live, only facts remain.
+  that matchup, what the opponent usually builds (their keystone, core items and spells) and a tip about
+  them. Until the lanes are known, the opponent is predicted from the enemy picks. The tip is only shown before the game; once the game is live, only facts remain.
 - **Builds from your rank:** runes, items and spells use games at your rank (Settings → General →
   *Builds from*: *My rank*, *Emerald and above* or *All ranks*), and widen, saying so, when there are too
   few games: to Emerald and above if you're Emerald or higher, then to all ranks (below Emerald, straight
@@ -86,12 +93,12 @@ A narrow column on the left edge of the screen (press ⌃⇧M to drag it somewhe
 
 | Section | What it does |
 |---|---|
-| **Spell Timers** | One row per enemy with their two summoner spells. Click a spell when you see it cast and it greys out and counts down live. Accounts for Ionian Boots; click again to clear. |
+| **Spell Timers** | One row per enemy with their two summoner spells. Click a spell when you see it cast and it greys out and counts down live. Accounts for Ionian Boots; click again to clear. As you mark them, the spells that are down and the game time each is back (`Yasuo Flash 12:35, Zed Ignite 14:02`) go on the clipboard, so telling your team is opening chat and pasting. |
 | **CS/min** | Your CS per minute and total CS, plus the share of lane minions you've collected if you play top, mid or bot. |
 | **Objectives** | When Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces (times only). Click a Dragon, Elder Dragon or Baron row once it says *Up*, or press ⌃⇧D or ⌃⇧N for Dragon or Baron, to mark a kill you saw; click or press again to take the mark back. An optional sound plays shortly before a respawn. |
 | **ARAM Augments** *(off by default)* | ARAM Mayhem only: a reference list of the augments that perform well on your champion, from OP.GG. |
 | **Gold Diff** *(hold Tab)* | Item-gold lead over your lane opponent, the team difference, and a per-lane chart. |
-| **Next Item** *(hold Tab)* | The next item of the common build, adjusted to what you already own, with the gold you still need. |
+| **Next Item** *(hold Tab)* | The next item of the common build, adjusted to what you already own, with the gold you still need. Under it, the skill to level next (OP.GG's order for your champion against the points the game reports, *Level up* when a point is waiting) and the max order. |
 
 Spell Timers, CS/min and Objectives stay up all game. Gold Diff and Next Item appear in a second tile underneath
 while Tab is held, or always if you turn on *Keep everything on screen*. The **×** on the HUD or the
@@ -146,11 +153,12 @@ like, as a notification.
 |---|---|
 | ![Match History](docs/screenshots/match-history.png) | **Match History.** The last-game summary with its grade, then your recent games with result, champion, queue, KDA, CS/min, spells, keystone and items. Filter by Ranked, Normal or ARAM, load older games, and select one to see both teams, its grade and its timeline. |
 | ![Player Lookup](docs/screenshots/player-lookup.png) | **Player Lookup.** Search any Riot ID for their rank, recent games, most-played champions and full game details. Open it for anyone in your lobby from the Players screen. Without League running, pick a region and Lanewise asks OP.GG instead. |
+| ![Champions](docs/screenshots/champions.png) | **Champions** (⌘0). OP.GG's tier list for each role: tier, win, pick and ban rate, and how far each champion moved since last patch. Order it by any of them or search every role at once. Select a champion for its runes (with *Apply to Client*), spells, skill order, common build and hardest matchups. It needs no game, and no League client except for *Apply to Client*. |
 | ![Champion Pool](docs/screenshots/champion-pool.png) | **Champion Pool** (⌘8). Your champions by role from your recent games and mastery, which of them are strong this patch, and which drag your results down. It loads up to 60 of your recent games only when you open it. |
 | ![Progress](docs/screenshots/progress.png) | **Progress** (⌘9). How you're trending: a win-rate calendar, a skill radar, your duo partners and an improvement challenge, described below. |
 | ![Draft](docs/screenshots/draft.png) | **Draft** (champ select). The loadout described above, plus scouting for both teams. Ranked champ select hides your teammates' names, so they're looked up at the loading screen. |
 | ![Players](docs/screenshots/players.png) | **Players** (loading screen). Both teams as tables: rank, recent win rate and KDA, stats on their current champion, mastery, recent form and notes. Select a player for their Solo and Flex rank, last 10 games and champion pool. |
-| ![Game Plan](docs/screenshots/game-plan.png) | **Game Plan.** The HUD's content at a larger size, for a second screen, with your lane matchup and situational items. |
+| ![Game Plan](docs/screenshots/game-plan.png) | **Game Plan.** The HUD's content at a larger size, for a second screen, with your lane matchup (and what your opponent usually builds) and situational items. |
 | ![Scoreboard](docs/screenshots/scoreboard.png) | **Scoreboard.** Kills, item gold and every player's items, with each lane's gold difference. |
 | ![Settings](docs/screenshots/settings.png) | **Settings.** Open at login, which rank builds come from, what to import when you lock in, auto-accept, notifications, the HUD's sections and look. |
 
@@ -173,7 +181,9 @@ play; closing its window doesn't stop it. Use **Preview** in the toolbar (Draft,
 and ARAM Mayhem) to try every screen and the overlay without a game.
 
 **Overlay tips**
-- Set League's window mode to **Borderless** for the most reliable overlay.
+- The tiles, and what holding Tab adds, sit above the game in **Full Screen**, **Borderless** and **Windowed**
+  mode. If Full Screen runs the game at a different resolution, a tile whose saved spot would be off the screen
+  is moved back onto it, and the Tab section goes beside the HUD when there is no room under it.
 - If the HUD doesn't appear in game, turn off *Settings → Overlay → Hide when League isn't in front*.
 
 **Shortcuts**
@@ -184,30 +194,42 @@ and ARAM Mayhem) to try every screen and the overlay without a game.
 | ⌃⇧O | Overlay on or off |
 | ⌃⇧M | Arrange (drag) the overlay tiles |
 | ⌘1 – ⌘9 | Overview, Match History, Player Lookup, Draft, Players, Game Plan, Scoreboard, Champion Pool, Progress |
+| ⌘0 | Champions |
 | ⌘, | Settings |
 | ⌃⇧B | Bookmark a moment on the game's timeline (only works during a game) |
 | ⌃⇧D | Mark a Dragon kill you saw, once the Dragon row says *Up*; again to take it back (only works during a game) |
 | ⌃⇧N | The same for Baron |
+| ⌃⇧C | Copy the enemy spell timers for team chat again (only works during a game) |
 
-⌃⇧B, ⌃⇧D and ⌃⇧N are system-wide, so Lanewise only registers them while a game is on and releases them
-afterwards. You can turn them off in Settings → Overlay → *Objectives*.
+⌃⇧B, ⌃⇧C, ⌃⇧D and ⌃⇧N are system-wide, so Lanewise only registers them while a game is on and releases them
+afterwards. You can turn them off in Settings → Overlay (*Objectives* and *Spell timers for team chat*).
+
+**The clipboard.** Spell timers are the only thing Lanewise ever puts on the clipboard: when you mark or clear
+an enemy spell (Settings → Overlay → *Copy timers as you mark them*, on by default), on ⌃⇧C and on Game Plan's
+*Copy Timers for Chat* button. While that line is still on the clipboard it follows the timers (a spell that
+comes back drops off) and it is taken off when the game ends. Marking a spell replaces what was on the
+clipboard; anything you copy afterwards is left alone. Nothing is typed into the game for you: you paste it
+yourself.
 
 ## How it works
 
 | Source | Used for |
 |---|---|
 | League client local API (127.0.0.1) | Your account, rank, region, owned champions, friends (only to recognize duo partners in your own games), champ select, the game's players, match history, mastery and player lookups. Found through the client's lockfile, or its process arguments if League is installed outside /Applications. No API key. |
-| Live Client Data API (127.0.0.1:2999) | Riot's official in-game API: the clock, scores, items, summoner spells, runes and the event feed (kills, Dragon, Baron, towers, inhibitors). |
-| [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta, ARAM Mayhem augments and top players' recent builds. Champion names, roles, the game mode and your rank tier are sent, and for top players' builds the region you pick in Settings and then the Riot IDs of the public champion leaderboard's top players (nobody from your games). The Riot ID and region you search are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours, and an older answer (up to a week) is used when OP.GG can't be reached. |
+| Live Client Data API (127.0.0.1:2999) | Riot's official in-game API: the clock, scores, items, summoner spells, runes, your own level and skill points, and the event feed (kills, Dragon, Baron, towers, inhibitors). |
+| [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta (the tier list), ARAM Mayhem augments and top players' recent builds. Champion names (yours, the ones in your game and any you open on the Champions screen), roles, the game mode and your rank tier are sent, and for top players' builds the region you pick in Settings and then the Riot IDs of the public champion leaderboard's top players (nobody from your games). The Riot ID and region you search are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours, and an older answer (up to a week) is used when OP.GG can't be reached. |
 | [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | Champion, item, rune and summoner spell data and icons. The data files of the current patch are kept on this Mac (in its caches folder), so Lanewise still has them when it opens at login before the network is up; a launch only asks for the patch number. |
 | [CommunityDragon](https://communitydragon.org) | Icons for rune stat shards, which Data Dragon doesn't include. |
 | Discord app (local socket on this Mac) | Rich Presence, only if you turn on Discord status: your champion, mode and game time, sent to the Discord app running on this Mac and nowhere else. |
+| [GitHub](https://github.com/Aye-Shun/lanewise/releases) | Updates. Lanewise asks GitHub for this repository's latest release, once a day at most and never during a game or champ select (Settings → General → *Check for updates automatically*), and downloads `Lanewise.zip` from that release only when you click Update. Nothing about you or your games is sent. |
 
 **What Lanewise changes in the client**, each only when its setting is on: its own "Lanewise: *champion*"
 rune page and item set, and your summoner spells, when you lock in (or the rune page when you click
 *Apply to Client*, or a top player's runes and items when you click *Use these runes and items*); and accepting
 a match when auto-accept is on. It never sends your client
-credentials anywhere, and there are no accounts or analytics. Game timelines (your last 50 games) are
+credentials anywhere, and there are no accounts or analytics. When you click Update, Lanewise replaces its own
+app with the newer one: the download must come from this repository's releases over HTTPS, be Lanewise, be a
+later version and pass macOS's signature check, or the copy you have stays exactly as it was. Game timelines (your last 50 games) are
 stored on this Mac, in `~/Library/Application Support/Lanewise/Timelines`, and your recent results (the
 newest 300 games, for the session and Progress) in `~/Library/Application Support/Lanewise/session.json`.
 
@@ -242,22 +264,29 @@ swift run Lanewise --snapshot /tmp/draft.png --scene draft --appearance light
 ```
 
 Snapshot scenes: `overview`, `history`, `history-detail`, `history-timeline`, `lookup`, `lookup-opgg`,
-`lookup-states`, `pool`, `progress`, `draft`, `pickboard`, `situational`, `probuilds`, `players`,
-`players-inspector`, `plan`, `plan-loading`, `scoreboard`, `settings`, `settings-general`, `overlays`,
-`overlays-aram`, `loading`, `loading-aram`, `menubar`, `tilt`. These render offscreen, without opening any
+`lookup-states`, `pool`, `progress`, `champions`, `champions-search`, `draft`, `draft-noslot`, `pickboard`, `situational`,
+`probuilds`, `players`, `players-inspector`, `plan`, `plan-loading`, `scoreboard`, `settings`,
+`settings-general`, `overlays`, `overlays-aram`, `loading`, `loading-aram`, `menubar`, `tilt`. These render offscreen, without opening any
 windows. `--sort meta|matchup|teamFit|mine` picks the pick board's order in `pickboard`.
 
 Diagnostic scenes print checks instead of rendering: `window-sizing`, `tab-stress` (overlay sizing),
 `timer-test` (spell timers), `objective-test` (objective timers), `decode-test` (the Live Client,
-analysis, matchup, augment and lane meta payloads decode, the preview's event log, and the static data read
-back from disk), `opgg-test` (OP.GG answers, and an answer kept on disk is used when it can't be reached),
+analysis, matchup, augment and lane meta payloads decode, the tier list's order and search, the skill to level
+next, the spell timers' chat line and how the clipboard follows it, the preview's event log, and the static data read back from disk), `opgg-test` (OP.GG answers, and an answer kept on disk is used when it can't be reached),
 `mode-test` (which queue is which game mode), `session-test` (the session store: recording, saving and the sample day),
-`grade-test` (the sample games' grades) and `discord-test` (the Rich Presence payloads for each preview phase,
-without connecting).
+`grade-test` (the sample games' grades), `discord-test` (the Rich Presence payloads for each preview phase,
+without connecting) and `update-test` (the updater: version numbers, what it offers and what it refuses; its
+last line asks GitHub for the latest release and only reports). `update-install-test` runs the updater's
+install step, and `scripts/ci-checks.sh` gives it throwaway app bundles to replace.
 
 `scripts/ci-checks.sh` runs every diagnostic scene (a line that starts with `FAIL` fails it) and renders every
 snapshot scene in both appearances into `build/checks`. GitHub Actions runs it on every push and pull request
 and keeps the screenshots as an artifact, next to a universal `Lanewise.zip` built from `main`.
+
+**Releasing.** Raise the version in `scripts/build-app.sh` and add its notes to `ReleaseNotesView`. When that
+reaches `main` and the checks pass, the `release` job publishes `v<version>` with the universal `Lanewise.zip`
+and those notes (`scripts/release.sh`; a version that already has a release is left alone). That release is
+what every installed copy's Update button picks up.
 
 `lookup-test` checks Player Lookup against OP.GG and contacts OP.GG only with `--live`. Then it looks up the
 Riot ID and region given by `--riot-id` and `--region` (a public pro, `Hide on bush#KR1` in KR, by default) and
@@ -271,14 +300,14 @@ Sources/Lanewise/
   LiveClient/   in-game Live Client Data API
   Data/         Data Dragon static data, image cache
   Meta/         OP.GG client, popular data, game modes, team composition, build tiers,
-                pick board, situational items, pro builds, objective timers, game grade,
-                build progress, spell timers, farm benchmark
+                pick board, tier list, situational items, pro builds, objective timers, game grade,
+                build progress, skill order, spell timers, farm benchmark
   MenuBar/      today's session, break reminder, Discord status
   Model/        player profiles, stats, tags, premades, match history, champion pool,
                 duo partners, challenges
   Services/     GameMonitor (polling and state), profile loader, account data, match history,
-                player lookup, post-game summary, session history, game timelines, notifications
-                and login item
+                player lookup, post-game summary, session history, game timelines, notifications,
+                login item and the updater
   Overlay/      overlay windows, hotkeys, HUD and Lanes tiles
   Views/        main window screens and design system
   Demo/         preview data

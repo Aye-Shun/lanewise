@@ -202,7 +202,9 @@ enum DemoData {
             lobby: LobbyTeams(blue: Array(slots[0..<5]), red: Array(slots[5..<10])),
             profiles: profiles,
             live: LiveGameData(
-                activePlayer: .init(riotId: "\(me.name)#\(me.tag)"),
+                // One point short of the level, so the preview shows Level up.
+                activePlayer: .init(riotId: "\(me.name)#\(me.tag)", level: me.live.level,
+                                    abilityLevels: ["Q": 5, "W": 3, "E": 1, "R": 2]),
                 allPlayers: livePlayers,
                 gameData: .init(gameMode: "CLASSIC", gameTime: 872),
                 events: eventList(liveEvents)

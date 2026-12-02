@@ -1,0 +1,414 @@
+import SwiftUI
+
+/// Champions: OP.GG's tier list for each role on the left, and on the right the chosen champion's runes (with Apply to
+/// Client), spells, skills, build and hardest matchups. It needs no game and no League client; only Apply to Client
+/// talks to League.
+struct ChampionsView: View {
+    @Environment(MetaStore.self) private var store
+    @Environment(Navigation.self) private var navigation
+
+    static let listWidth: CGFloat = 360
+    /// The tier list and every page here are ranked Solo/Duo on Summoner's Rift.
+    static let mode = GameMode.summonersRift
+
+    var body: some View {
+        let rows = TierList.rows(store.laneMeta, position: navigation.championsRole, sort: navigation.championsSort,
+                                 query: navigation.championsQuery) { DataDragon.shared.champion($0)?.name }
+        // Nothing chosen yet: the page follows the top of the list (and a search's first match).
+        let current = navigation.selectedChampion ?? rows.first.map { ChampionRef(champion: $0.champion, position: $0.position) }
+        HStack(spacing: 0) {
+            TierListPane(rows: rows, current: current)
+                .frame(width: Self.listWidth)
+            Rectangle().fill(Palette.separator).frame(width: 1)
+            Group {
+                if let current {
+                    ChampionPage(ref: current)
+                } else if store.laneMeta.isEmpty {
+                    ContentUnavailableView("Champions", systemImage: "list.star",
+                                           description: Text("Runes, builds and matchups for any champion appear here once the tier list loads."))
+                } else {
+                    ContentUnavailableView("Choose a Champion", systemImage: "list.star",
+                                           description: Text("Pick one from the list to see its runes, build and hardest matchups."))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        // The list needs Riot's champion names first; it asks again when they arrive, and every so often while OP.GG
+        // can't be reached (the store spaces out the real requests).
+        .task(id: DataDragon.shared.champions.isEmpty) {
+            while !Task.isCancelled {
+                await store.ensureLaneMeta()
+                if !store.laneMeta.isEmpty { return }
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+    }
+}
+
+// MARK: - Tier list
+
+private struct TierListPane: View {
+    @Environment(MetaStore.self) private var store
+    @Environment(Navigation.self) private var navigation
+    let rows: [LaneMetaEntry]
+    let current: ChampionRef?
+
+    var body: some View {
+        @Bindable var navigation = navigation
+        let searching = !TierList.searchKey(navigation.championsQuery).isEmpty
+        VStack(spacing: 0) {
+            VStack(spacing: 8) {
+                Picker("Role", selection: $navigation.championsRole) {
+                    ForEach(MetaPosition.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                HStack(spacing: 8) {
+                    searchField
+                    Picker("Order by", selection: $navigation.championsSort) {
+                        ForEach(TierListSort.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .fixedSize()
+                    .disabled(searching)
+                    .help("Order the list by tier, win rate, pick rate or ban rate")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
+
+            header(searching)
+            Rectangle().fill(Palette.separator).frame(height: 1)
+            content(searching)
+        }
+        // Choosing a role leaves the search: the role's own list is what was asked for.
+        .onChange(of: navigation.championsRole) { _, _ in navigation.championsQuery = "" }
+    }
+
+    private var searchField: some View {
+        @Bindable var navigation = navigation
+        return HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Palette.secondaryLabel)
+            TextField("Search every role", text: $navigation.championsQuery)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .onSubmit { if let first = rows.first { open(first) } }
+            if !navigation.championsQuery.isEmpty {
+                Button {
+                    navigation.championsQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Palette.secondaryLabel)
+                }
+                .buttonStyle(.plain)
+                .help("Clear the search")
+                .accessibilityLabel("Clear the search")
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(Palette.group, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    /// Column titles over the numbers on each row.
+    private func header(_ searching: Bool) -> some View {
+        HStack(spacing: TierRow.spacing) {
+            Text("#").frame(width: TierRow.rankWidth, alignment: .trailing)
+            Text(searching ? "Champion, every role" : "Champion")
+                .lineLimit(1)
+                .padding(.leading, TierRow.moveWidth + TierRow.spacing)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("Tier").frame(width: TierRow.tierWidth, alignment: .trailing)
+            Text("Win").frame(width: TierRow.winWidth, alignment: .trailing)
+            Text(thirdColumn == .ban ? "Ban" : "Pick").frame(width: TierRow.rateWidth, alignment: .trailing)
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(Palette.secondaryLabel)
+        .padding(.horizontal, 12)
+        .frame(height: 22)
+    }
+
+    /// The last column is the pick rate, or the ban rate when that is what the list is ordered by.
+    private var thirdColumn: TierListSort {
+        navigation.championsSort == .ban ? .ban : .pick
+    }
+
+    @ViewBuilder private func content(_ searching: Bool) -> some View {
+        if rows.isEmpty {
+            VStack(spacing: 8) {
+                if store.laneMeta.isEmpty {
+                    // Unavailable only once a try has failed; until then (another screen may be loading it) it's loading.
+                    if store.laneMetaFailed {
+                        Image(systemName: "exclamationmark.circle").font(.system(size: 20)).foregroundStyle(Palette.secondaryLabel)
+                        Text("The tier list isn't available right now. Lanewise keeps trying.")
+                    } else {
+                        ProgressView().controlSize(.small)
+                        Text("Loading the tier list…")
+                    }
+                } else if searching {
+                    Text("No champion matches “\(navigation.championsQuery.trimmingCharacters(in: .whitespaces))”.")
+                } else {
+                    Text("OP.GG lists no champions for this role right now.")
+                }
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.secondaryLabel)
+            .multilineTextAlignment(.center)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element) { index, entry in
+                        let ref = ChampionRef(champion: entry.champion, position: entry.position)
+                        TierRow(entry: entry, third: thirdColumn, showsRole: searching, selected: ref == current)
+                            .background(index.isMultiple(of: 2) ? Color.clear : Palette.groupAlt.opacity(0.5))
+                            .contentShape(Rectangle())
+                            .onTapGesture { open(entry) }
+                            .accessibilityAddTraits(.isButton)
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+        }
+    }
+
+    private func open(_ entry: LaneMetaEntry) {
+        navigation.selectedChampion = ChampionRef(champion: entry.champion, position: entry.position)
+    }
+}
+
+private struct TierRow: View {
+    static let spacing: CGFloat = 6
+    static let rankWidth: CGFloat = 20
+    static let moveWidth: CGFloat = 26
+    static let tierWidth: CGFloat = 28
+    static let winWidth: CGFloat = 54
+    static let rateWidth: CGFloat = 36
+
+    let entry: LaneMetaEntry
+    /// `.pick` or `.ban`: what the last column shows.
+    let third: TierListSort
+    /// A search lists every role, so each row says which one it is.
+    let showsRole: Bool
+    let selected: Bool
+
+    var body: some View {
+        let info = DataDragon.shared.champion(entry.champion)
+        let rating = Rating(winrate: entry.winRate, games: entry.play ?? 0)
+        HStack(spacing: Self.spacing) {
+            Text(entry.rank.map(String.init) ?? "—")
+                .font(.numeral(12, .regular))
+                .foregroundStyle(Palette.secondaryLabel)
+                .frame(width: Self.rankWidth, alignment: .trailing)
+            // A champion that didn't move shows nothing here, and the column keeps its width.
+            Color.clear
+                .frame(width: Self.moveWidth, height: 1)
+                .overlay(alignment: .leading) { MovementMark(movement: TierList.movement(entry)).fixedSize() }
+            Avatar(champion: entry.champion, size: 26)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(info?.name ?? "Champion").font(.system(size: 13, weight: selected ? .semibold : .regular)).lineLimit(1)
+                if showsRole {
+                    Text(entry.position.label).font(.system(size: 10)).foregroundStyle(Palette.secondaryLabel)
+                }
+            }
+            .help(info?.name ?? "")
+            Spacer(minLength: 0)
+            HStack(spacing: 2) {
+                if let tier = entry.tier, tier <= 2 { Image(systemName: "star.fill").font(.system(size: 8)) }
+                Text(entry.tier.map(String.init) ?? "—").font(.numeral(13, .regular))
+            }
+            .frame(width: Self.tierWidth, alignment: .trailing)
+            glyphText(Format.percent1(entry.winRate), glyph: rating.glyph, size: 13, weight: .regular)
+                .foregroundStyle(rating.color)
+                .frame(width: Self.winWidth, alignment: .trailing)
+            Text(Format.percent(third == .ban ? entry.banRate : entry.pickRate))
+                .font(.numeral(13, .regular))
+                .foregroundStyle(Palette.secondaryLabel)
+                .frame(width: Self.rateWidth, alignment: .trailing)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: showsRole ? 40 : 34)
+        .background(selected ? Color.accentColor.opacity(0.18) : .clear)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// How far a champion moved up or down the tier list since last patch: ▲ 3, ▼ 2, "new" for one that wasn't listed, and
+/// nothing for one that stayed put.
+private struct MovementMark: View {
+    let movement: Int?
+
+    var body: some View {
+        if let movement {
+            if movement != 0 {
+                glyphText("\(abs(movement))", glyph: movement > 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill",
+                          size: 10, weight: .medium)
+                    .foregroundStyle(movement > 0 ? Palette.positive : Palette.negative)
+                    .help(movement > 0 ? "Up \(movement) since last patch" : "Down \(-movement) since last patch")
+                    .accessibilityLabel(movement > 0 ? "Up \(movement) since last patch" : "Down \(-movement) since last patch")
+            }
+        } else {
+            Text("new")
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(Palette.secondaryLabel)
+                .help("Not on last patch's list for this role")
+        }
+    }
+}
+
+// MARK: - Champion page
+
+private struct ChampionPage: View {
+    @Environment(MetaStore.self) private var store
+    let ref: ChampionRef
+
+    var body: some View {
+        let mode = ChampionsView.mode
+        let load = store.champion(ref.champion, ref.position, mode)
+        DetailPage {
+            ChampionHeaderSection(ref: ref, entry: store.laneMetaEntry(ref.champion, ref.position),
+                                  roles: TierList.roles(of: ref.champion, in: store.laneMeta))
+            RunesSection(champion: ref.champion, load: load, mode: mode, inDraft: false)
+            SpellsAndSkillsSection(load: load)
+            CommonBuildSection(load: load, mode: mode)
+            HardestMatchupsSection(ref: ref, load: load)
+        }
+        // A different champion starts at the top of its page.
+        .id(ref)
+        // The key carries the build tier, so the page asks again when Builds from changes or your rank arrives.
+        .task(id: MetaStore.championKey(ref.champion, ref.position, mode)) {
+            // Clicking down the list asks OP.GG only about the champion you stop on.
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            await store.ensureChampion(ref.champion, ref.position, mode)
+        }
+    }
+}
+
+/// Who it is, the roles it's played in, and its row of the tier list in full.
+private struct ChampionHeaderSection: View {
+    @Environment(Navigation.self) private var navigation
+    let ref: ChampionRef
+    let entry: LaneMetaEntry?
+    /// Every role OP.GG lists the champion in, most played first.
+    let roles: [LaneMetaEntry]
+
+    var body: some View {
+        let info = DataDragon.shared.champion(ref.champion)
+        InsetSection("Champion", trailing: entry?.play.map { "\(Format.grouped($0)) games this patch" },
+                     footer: "Tier, win, pick and ban rates are OP.GG's for Emerald and above. Runes and builds follow Builds from in Settings.") {
+            InsetRow(minHeight: 56) {
+                Avatar(champion: ref.champion, size: 40)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(info?.name ?? "Champion").font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                    Text(subtitle(info)).font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if roles.count > 1 { rolePicker }
+            }
+            RowDivider(inset: 0)
+            InfoStrip(cells: [
+                .init(value: AnyView(tier), label: "Tier"),
+                .init(value: AnyView(winRate), label: "Win rate"),
+                .init(value: AnyView(Text(Format.percent(entry?.pickRate)).font(.numeral(17))), label: "Pick rate"),
+                .init(value: AnyView(Text(Format.percent(entry?.banRate)).font(.numeral(17))), label: "Ban rate"),
+                .init(value: AnyView(Text(Format.decimal(entry?.kda)).font(.numeral(17))), label: "KDA"),
+            ])
+        }
+    }
+
+    private func subtitle(_ info: ChampionInfo?) -> String {
+        var parts = [ref.position.label]
+        if let tags = info?.tags, !tags.isEmpty { parts.append(tags.joined(separator: ", ")) }
+        if let rate = entry?.roleRate { parts.append("\(Format.percent(rate)) of its games") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The other roles it's played in, one click away.
+    private var rolePicker: some View {
+        Picker("Role", selection: Binding(
+            get: { ref.position },
+            set: { navigation.selectedChampion = ChampionRef(champion: ref.champion, position: $0) }
+        )) {
+            ForEach(roles, id: \.position) { Text($0.position.label).tag($0.position) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.small)
+        .fixedSize()
+        .help("Roles OP.GG lists this champion in, most played first")
+    }
+
+    private var tier: some View {
+        HStack(spacing: 4) {
+            if let tier = entry?.tier, tier <= 2 { Image(systemName: "star.fill").font(.system(size: 9)) }
+            Text(entry?.tier.map(String.init) ?? "—").font(.numeral(17))
+            if let rank = entry?.rank {
+                Text("#\(rank)").font(.numeral(11, .regular)).foregroundStyle(Palette.secondaryLabel)
+            }
+        }
+    }
+
+    private var winRate: some View {
+        let rating = Rating(winrate: entry?.winRate, games: entry?.play ?? 0)
+        return glyphText(Format.percent1(entry?.winRate), glyph: rating.glyph, size: 17).foregroundStyle(rating.color)
+    }
+}
+
+/// The opponents this champion loses to most, each a click away from its own page.
+private struct HardestMatchupsSection: View {
+    @Environment(Navigation.self) private var navigation
+    @Environment(MetaStore.self) private var store
+    let ref: ChampionRef
+    let load: MetaLoad<ChampionMeta>?
+
+    private static let shown = 6
+
+    var body: some View {
+        let name = DataDragon.shared.champion(ref.champion)?.name ?? "This champion"
+        InsetSection("Hardest matchups", trailing: "\(name)'s win rate") {
+            switch load {
+            case .loaded(let meta)?:
+                if meta.hardestMatchups.isEmpty {
+                    InsetRow { Text("Not enough matchup data yet.").font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel) }
+                }
+                ForEach(Array(meta.hardestMatchups.prefix(Self.shown).enumerated()), id: \.element) { index, counter in
+                    if index > 0 { RowDivider(inset: 46) }
+                    row(counter)
+                }
+            case .failed(let message)?:
+                InsetRow { Text(message).font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel) }
+            default:
+                LoadingRow()
+            }
+        }
+    }
+
+    private func row(_ counter: OPCounter) -> some View {
+        // The opponent's own page, when OP.GG lists it in this role.
+        let listed = counter.championId.flatMap { store.laneMetaEntry($0, ref.position) } != nil
+        return InsetRow(minHeight: 40) {
+            Avatar(champion: counter.championId, size: 28)
+            Text(counter.championName ?? DataDragon.shared.champion(counter.championId)?.name ?? "").font(.system(size: 13))
+            Spacer()
+            VStack(alignment: .trailing, spacing: 1) {
+                RatedPercent(value: counter.myWinRate, games: counter.play ?? 0)
+                if let play = counter.play {
+                    Text("\(Format.grouped(play)) games").font(.system(size: 10)).foregroundStyle(Palette.secondaryLabel)
+                }
+            }
+            if listed {
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.tertiaryLabel)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard listed, let champion = counter.championId else { return }
+            navigation.selectedChampion = ChampionRef(champion: champion, position: ref.position)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

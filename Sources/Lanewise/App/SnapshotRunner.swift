@@ -5,11 +5,12 @@ import SwiftUI
 /// UI without a running game: `Lanewise --snapshot out.png --scene draft`.
 ///
 /// Scenes: overview, history, history-detail, history-timeline, lookup, lookup-opgg, lookup-states, pool, progress,
-/// draft, pickboard, situational, probuilds, players, players-inspector, plan, plan-loading, scoreboard, settings,
-/// settings-general, overlays, overlays-aram, loading, loading-aram, menubar, tilt.
+/// champions, champions-search, draft, draft-noslot, pickboard, situational, probuilds, players, players-inspector, plan,
+/// plan-loading, scoreboard, settings, settings-general, overlays, overlays-aram, loading, loading-aram, menubar, tilt.
 /// Diagnostics (they print instead of rendering): timer-test, tab-stress, window-sizing, objective-test,
-/// decode-test, opgg-test, mode-test, session-test, grade-test, discord-test, and lookup-test, which asks OP.GG about
-/// `--riot-id` only with `--live`.
+/// decode-test, opgg-test, mode-test, session-test, grade-test, discord-test, update-test (and update-install-test,
+/// which `scripts/ci-checks.sh` runs on throwaway bundles), and lookup-test, which asks OP.GG about `--riot-id` only
+/// with `--live`.
 /// Add `--appearance light` to render the light appearance, and `--sort meta|matchup|teamFit|mine` to
 /// pick the pick board's order in `pickboard`. Scenes never write settings.
 @MainActor
@@ -64,6 +65,15 @@ enum SnapshotRunner {
                 Self.modeTest()
                 return
             }
+            // The updater's checks need no static data and no preview.
+            if scene == "update-test" {
+                await UpdateDiagnostics.run()
+                return
+            }
+            if scene == "update-install-test" {
+                await UpdateDiagnostics.installTest(arguments: CommandLine.arguments)
+                return
+            }
             await DataDragon.shared.load()
             let monitor = GameMonitor.shared
             SnapshotHooks.pickBoardSort = sort.flatMap(PickBoardSort.init(rawValue:))
@@ -107,8 +117,8 @@ enum SnapshotRunner {
                 }
                 return
             }
-            if scene == "overlays" {
-                // Show a couple of spells mid-cooldown in the render.
+            if scene == "overlays" || scene == "plan" {
+                // Show a couple of spells mid-cooldown in the render (Game Plan then has its Copy Timers button).
                 let now = monitor.estimatedGameTime()
                 for (index, slot) in [(1, 0), (3, 1)] where index < enemies.count {
                     let enemy = enemies[index]
@@ -160,6 +170,7 @@ enum SnapshotRunner {
             await SnapshotHooks.prepareHistory(scene)
             await SnapshotHooks.prepareProgress(scene)
             await SnapshotHooks.prepareMenuBar(scene)
+            await SnapshotHooks.prepareChampions(scene)
 
             if scene == "objective-test" {
                 await ObjectiveDiagnostics.run()
@@ -254,9 +265,12 @@ enum SnapshotRunner {
                     }
                 }
                 size.height = scene == "history" ? 1000 : 1500
-            case "champselect", "draft":
+            case "champselect", "draft", "draft-noslot":
                 navigation.selection = .draft
-                size.height = 1200
+                // What Draft says when League's rune pages are full.
+                monitor.previewRunePageSlotMissing(scene == "draft-noslot")
+                // The runes sit under the pick board, so the warning needs the taller render.
+                size.height = scene == "draft-noslot" ? 1900 : 1200
             case "situational":
                 navigation.selection = .draft
                 size.height = 2600
@@ -267,6 +281,9 @@ enum SnapshotRunner {
                 navigation.selection = .plan
                 size.height = 1000
             case "pool": navigation.selection = .pool
+            case "champions", "champions-search":
+                navigation.selection = .champions
+                size.height = 1180
             case "progress":
                 navigation.selection = .progress
                 size = CGSize(width: 1100, height: 1400)
@@ -282,10 +299,10 @@ enum SnapshotRunner {
             switch scene {
             case "settings":
                 view = AnyView(OverlaySettings().frame(width: 520))
-                size = CGSize(width: 520, height: 1500)
+                size = CGSize(width: 520, height: 1760)
             case "settings-general":
                 view = AnyView(GeneralSettings().frame(width: 520))
-                size = CGSize(width: 520, height: 1860)
+                size = CGSize(width: 520, height: 2030)
             case "overlays", "overlays-aram", "loading", "loading-aram":
                 // (The preview shows everything a held Tab would, so this only makes it explicit.)
                 if scene == "overlays-aram" { OverlayManager.shared.debugTabOverride = true }
@@ -332,7 +349,7 @@ extension SnapshotRunner.Delegate {
     /// Which part of a game a scene shows.
     static func stage(_ scene: String) -> GameMonitor.DemoStage {
         switch scene {
-        case "champselect", "draft", "pickboard", "situational", "probuilds": .champSelect
+        case "champselect", "draft", "draft-noslot", "pickboard", "situational", "probuilds": .champSelect
         case "loading", "plan-loading", "loading-aram": .loadingScreen
         default: .inGame
         }
@@ -340,6 +357,201 @@ extension SnapshotRunner.Delegate {
 
     static func mode(_ scene: String) -> GameMonitor.DemoMode {
         ["overlays-aram", "loading-aram"].contains(scene) ? .aramMayhem : .ranked
+    }
+
+    /// Diagnostic: an overlay window is above a full-screen game (over the shield of a captured display) and can join
+    /// another app's full-screen Space, and a tile left off the screen by a resolution change is brought back.
+    @MainActor
+    static func overlayWindowTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let window = OverlayWindow(content: Text("x"))
+        let shield: Int = Int(CGShieldingWindowLevel())
+        let behavior: NSWindow.CollectionBehavior = window.collectionBehavior
+        let joins: Bool = behavior.contains(.canJoinAllSpaces) && behavior.contains(.fullScreenAuxiliary)
+        let passive: Bool = window.styleMask.contains(.nonactivatingPanel) && !window.canBecomeKey && !window.hidesOnDeactivate
+        let aboveGame: Bool = window.level.rawValue > shield && window.level.rawValue > NSWindow.Level.screenSaver.rawValue
+        check("overlay above full screen", aboveGame && joins && passive,
+              "level \(window.level.rawValue), the display shield is \(shield) and the screen saver level \(NSWindow.Level.screenSaver.rawValue); joins every Space and full-screen apps: \(joins); never takes focus: \(passive)")
+        window.close()
+
+        // A 1512 x 982 desktop, then the game switches the display to 1280 x 800.
+        let desktop = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let game = CGRect(x: 0, y: 0, width: 1280, height: 800)
+        let lanes = CGRect(x: 1082, y: 700, width: 360, height: 242)   // top-right of the desktop
+        let hud = CGRect(x: 10, y: 400, width: 196, height: 258)       // down the left edge
+        let unmoved: Bool = OverlayWindow.onScreen(lanes, screens: [desktop]) == lanes && OverlayWindow.onScreen(hud, screens: [game]) == hud
+        let moved: CGRect = OverlayWindow.onScreen(lanes, screens: [game])
+        let movedOK: Bool = game.contains(moved) && moved.size == lanes.size && moved.maxX == game.maxX && moved.maxY == game.maxY
+        // Off every screen: onto the first one. On a second display: left there. Taller than the screen: its top stays in view.
+        let lost: CGRect = OverlayWindow.onScreen(CGRect(x: 5000, y: -900, width: 196, height: 258), screens: [game])
+        let second = CGRect(x: 1280, y: 0, width: 1920, height: 1080)
+        let onSecond = CGRect(x: 1400, y: 500, width: 196, height: 258)
+        let tall: CGRect = OverlayWindow.onScreen(CGRect(x: -20, y: 100, width: 196, height: 900), screens: [game])
+        let edgesOK: Bool = game.contains(lost) && OverlayWindow.onScreen(onSecond, screens: [game, second]) == onSecond
+            && tall.maxY == game.maxY && tall.minX == game.minX
+        // Holding Tab: the Tab section hangs under the HUD when there is room, and goes beside it when the screen ends first.
+        let tabSize = CGSize(width: 196, height: 290)
+        let roomy: CGPoint = OverlayWindow.tabOrigin(hud: hud, tabSize: tabSize, screen: desktop)
+        let lowHUD = CGRect(x: 10, y: 200, width: 196, height: 258)
+        let beside: CGPoint = OverlayWindow.tabOrigin(hud: lowHUD, tabSize: tabSize, screen: game)
+        let rightHUD = CGRect(x: 1074, y: 100, width: 196, height: 258)
+        let leftOf: CGPoint = OverlayWindow.tabOrigin(hud: rightHUD, tabSize: tabSize, screen: game)
+        let shortHUD = CGRect(x: 10, y: 20, width: 196, height: 100)
+        let lowered: CGPoint = OverlayWindow.tabOrigin(hud: shortHUD, tabSize: tabSize, screen: game)
+        func fits(_ origin: CGPoint) -> Bool { game.contains(CGRect(x: origin.x, y: origin.y - tabSize.height, width: tabSize.width, height: tabSize.height)) }
+        let underOK: Bool = roomy == CGPoint(x: 10, y: 394)
+        let besideOK: Bool = beside == CGPoint(x: 212, y: 458) && leftOf == CGPoint(x: 872, y: 358) && lowered == CGPoint(x: 212, y: 290)
+        let allFit: Bool = fits(beside) && fits(leftOf) && fits(lowered)
+        check("Tab section on screen", underOK && besideOK && allFit,
+              "under the HUD at \(Int(roomy.x)),\(Int(roomy.y)) when there is room; with the HUD low on a 1280 x 800 screen it goes beside it at \(Int(beside.x)),\(Int(beside.y)), left of a HUD at the right edge at \(Int(leftOf.x)),\(Int(leftOf.y)); all of it on screen: \(allFit)")
+        check("overlay kept on screen", unmoved && movedOK && edgesOK,
+              "a tile that fits stays put; Lanes at \(Int(lanes.minX)),\(Int(lanes.minY)) on a 1512 x 982 desktop moves to \(Int(moved.minX)),\(Int(moved.minY)) when the game runs at 1280 x 800; one off every screen comes back to \(Int(lost.minX)),\(Int(lost.minY)); a second display is left alone")
+    }
+
+    /// Diagnostic: the line ⌃⇧C copies for team chat, on a tracker of its own (the clipboard is never touched here).
+    @MainActor
+    static func spellTimerChatTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let sample: [CooldownTracker.Tracked] = [
+            .init(champion: "Yasuo", spell: "Flash", readyAt: 755.4), .init(champion: "Zed", spell: "Ignite", readyAt: 842),
+        ]
+        let line: String? = CooldownTracker.chatLine(sample)
+        check("spell timer chat line", line == "Yasuo Flash 12:35, Zed Ignite 14:02" && CooldownTracker.chatLine([]) == nil,
+              line ?? "nil")
+        // The preview's enemies: mark one spell each on two of them, the second one earlier.
+        let enemies: [LivePlayer] = (GameMonitor.shared.live?.allPlayers ?? []).filter { !$0.isBlueSide }
+        let tracker = CooldownTracker()
+        var marked = 0
+        for (index, start) in [(0, 100.0), (1, 40.0)] where index < enemies.count {
+            if let spell = DataDragon.shared.spell(live: enemies[index].summonerSpells?.summonerSpellOne) {
+                tracker.toggle(player: enemies[index], slot: 0, spell: spell, now: start)
+                marked += 1
+            }
+        }
+        let down: [CooldownTracker.Tracked] = tracker.tracked(enemies: enemies, now: 100)
+        let times: [Double] = down.map(\.readyAt)
+        let later: [CooldownTracker.Tracked] = tracker.tracked(enemies: enemies, now: 5000)
+        let orderOK: Bool = down.count == marked && marked == 2 && times == times.sorted() && later.isEmpty
+        check("spell timers down", orderOK,
+              "\(down.count) of \(marked) marked spells down at 1:40 (\(CooldownTracker.chatLine(down) ?? "none")), \(later.count) long after")
+
+        // The clipboard follows the timers as they are marked. A pasteboard of its own stands in for the clipboard.
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        guard enemies.count >= 2,
+              let firstSpell = DataDragon.shared.spell(live: enemies[0].summonerSpells?.summonerSpellOne),
+              let secondSpell = DataDragon.shared.spell(live: enemies[1].summonerSpells?.summonerSpellOne) else {
+            check("spell timers on the clipboard", false, "the preview has no two enemies with spells")
+            return
+        }
+        func held() -> String { board.string(forType: .string) ?? "nothing" }
+        let auto = CooldownTracker()
+        auto.pasteboard = board
+        auto.toggle(player: enemies[0], slot: 0, spell: firstSpell, now: 100)
+        auto.syncClipboard(enemies: enemies, now: 100, userAction: true)
+        let one: String = held()
+        auto.toggle(player: enemies[1], slot: 0, spell: secondSpell, now: 40)
+        auto.syncClipboard(enemies: enemies, now: 100, userAction: true)
+        let two: String = held()
+        // The second one comes back first: the poll drops it from the line.
+        auto.syncClipboard(enemies: enemies, now: 350, userAction: false)
+        let afterOneBack: String = held()
+        let followsOK: Bool = !one.contains(", ") && one != "nothing" && two.contains(", ") && afterOneBack == one && auto.clipboardIsOurs
+        check("spell timers on the clipboard", followsOK, "one marked: \(one); two: \(two); after the first is back: \(afterOneBack)")
+
+        // Something the player copied since is never replaced by the poll, even once every spell is back.
+        board.clearContents()
+        board.setString("my own text", forType: .string)
+        auto.syncClipboard(enemies: enemies, now: 350, userAction: false)
+        auto.syncClipboard(enemies: enemies, now: 5000, userAction: false)
+        let keptTheirs: Bool = held() == "my own text" && !auto.clipboardIsOurs
+        // Marking a spell takes the clipboard again, and when the last spell is back the line is taken off.
+        auto.toggle(player: enemies[1], slot: 0, spell: secondSpell, now: 5000)
+        auto.syncClipboard(enemies: enemies, now: 5000, userAction: true)
+        let again: String = held()
+        auto.syncClipboard(enemies: enemies, now: 9000, userAction: false)
+        let cleared: Bool = board.string(forType: .string) == nil
+        // The end of a game leaves the player's own copy alone too: a line goes on, they copy over it, the game ends.
+        auto.toggle(player: enemies[0], slot: 0, spell: firstSpell, now: 9000)
+        auto.syncClipboard(enemies: enemies, now: 9000, userAction: true)
+        board.clearContents()
+        board.setString("after the game", forType: .string)
+        auto.withdrawFromClipboard()
+        let leftAlone: Bool = held() == "after the game"
+        let tookItBack: Bool = again != "my own text" && again != "nothing"
+        let aloneOK: Bool = keptTheirs && tookItBack && cleared && leftAlone
+        check("spell timers leave your clipboard alone", aloneOK,
+              "your own copy survived the poll: \(keptTheirs); marked again: \(again); every spell back: \(cleared ? "line taken off" : held()); your copy after the game kept: \(leftAlone)")
+    }
+
+    /// Diagnostic: the skill to level next, from an order of OP.GG's shape (15 levels) and the points the game reports.
+    static func skillOrderTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let order: [String] = "WQEQQRQWQWRWWEE".map { String($0) }
+        func advice(_ q: Int, _ w: Int, _ e: Int, _ r: Int, level: Int, champion: String = "Ahri") -> SkillOrder.Advice? {
+            SkillOrder.advice(order: order, levels: ["Q": q, "W": w, "E": e, "R": r], championLevel: level, championId: champion)
+        }
+        func text(_ advice: SkillOrder.Advice?) -> String {
+            guard let advice else { return "nothing" }
+            if !advice.now.isEmpty { return "level up \(advice.now.joined(separator: ", "))" }
+            return "next \(advice.next ?? "-") at \(advice.nextLevel ?? 0)"
+        }
+        let waiting = advice(5, 3, 1, 2, level: 12)
+        let onTrack = advice(5, 4, 1, 2, level: 12)
+        let start = advice(0, 0, 0, 0, level: 2)
+        let waitingOK: Bool = waiting?.now == ["W"] && waiting?.next == nil
+        let onTrackOK: Bool = onTrack?.now.isEmpty == true && onTrack?.next == "W" && onTrack?.nextLevel == 13
+        let startOK: Bool = start?.now == ["W", "Q"]
+        check("skill order", waitingOK && onTrackOK && startOK,
+              "a point waiting at 12: \(text(waiting)); all spent: \(text(onTrack)); two waiting at 2: \(text(start))")
+        // Q, E, Q where the order says W, Q, E: the missing W comes first.
+        let strayed = advice(2, 0, 1, 0, level: 3)
+        check("skill order after straying", strayed?.next == "W" && strayed?.nextLevel == 4, text(strayed))
+        // Elise starts with a point in R nobody spent; without allowing for it her first point would look spent.
+        let elise = advice(0, 0, 0, 1, level: 1, champion: "Elise")
+        let eliseSix = advice(3, 1, 1, 1, level: 6, champion: "Elise")
+        check("skill order innate ultimate", elise?.now == ["W"] && eliseSix?.now == ["R"], "Elise at 1: \(text(elise)); at 6: \(text(eliseSix))")
+        // Past the order (it ends at 15) the last points are forced, so nothing is said; nor without levels, or for Aphelios.
+        let past = advice(5, 5, 3, 2, level: 16)
+        let done = advice(5, 5, 5, 3, level: 18)
+        let unreported = SkillOrder.advice(order: order, levels: nil, championLevel: 5, championId: "Ahri")
+        let aphelios = advice(0, 0, 0, 0, level: 5, champion: "Aphelios")
+        let quiet: Bool = past == nil && done == nil && unreported == nil && aphelios == nil
+        check("skill order stays quiet", quiet, "at 16: \(text(past)), at 18: \(text(done)), no levels: \(text(unreported)), Aphelios: \(text(aphelios))")
+    }
+
+    /// Diagnostic: the Champions screen's list, from the lane meta fixture (mid: Ahri 1st, Yasuo 11th from 6th, Zed 15th
+    /// from 14th; top: Darius).
+    @MainActor
+    static func tierListTest(_ lanes: [MetaPosition: [LaneMetaEntry]]) {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        let name: (Int) -> String? = { DataDragon.shared.champion($0)?.name }
+        func names(_ sort: TierListSort, _ query: String, _ position: MetaPosition = .mid) -> [String] {
+            TierList.rows(lanes, position: position, sort: sort, query: query, name: name).map { name($0.champion) ?? "?" }
+        }
+        let byTier: [String] = names(.tier, "")
+        let byBan: [String] = names(.ban, "")
+        let byPick: [String] = names(.pick, "")
+        let tierOrder: [String] = ["Ahri", "Yasuo", "Zed"]
+        let banOrder: [String] = ["Zed", "Yasuo", "Ahri"]
+        let orderOK: Bool = byTier == tierOrder && byBan == banOrder && byPick == tierOrder
+        check("tier list order", orderOK, "tier \(byTier), ban \(byBan), pick \(byPick)")
+        let moves: [Int] = (lanes[.mid] ?? []).map { TierList.movement($0) ?? 0 }
+        let expectedMoves: [Int] = [0, -5, -1]
+        check("tier list movement", moves == expectedMoves, "\(moves) (Yasuo fell from 6th to 11th)")
+        // A search covers every role: names that start with it first, then the most played.
+        let everyRole: [String] = names(.tier, " A", .support)
+        let darius: [String] = names(.tier, "dar")
+        let nobody: [String] = names(.tier, "zzz")
+        let expectedEveryRole: [String] = ["Ahri", "Yasuo", "Darius"]
+        let punctuation: Bool = TierList.searchKey("Kai'Sa") == "kaisa" && TierList.searchKey("Nunu & Willump") == "nunuwillump"
+        let searchOK: Bool = everyRole == expectedEveryRole && darius == ["Darius"] && nobody.isEmpty && punctuation
+        check("tier list search", searchOK,
+              "“a” from Support finds \(everyRole), “dar” from Mid finds \(darius), punctuation ignored: \(punctuation)")
+        let ahri: Int = DataDragon.shared.champion(named: "Ahri")?.key ?? 0
+        let roles: [MetaPosition] = TierList.roles(of: ahri, in: lanes).map(\.position)
+        let rolesOK: Bool = roles == [MetaPosition.mid] && TierList.roles(of: -1, in: lanes).isEmpty
+        check("tier list roles", rolesOK, "Ahri is listed in \(roles.map(\.label))")
     }
 
     /// Diagnostic: the queue-to-mode table.
@@ -518,6 +730,9 @@ extension SnapshotRunner.Delegate {
             check("player names", names == [true, true, true] && me?.matches(name: "Windwall") == false, "\(names)")
             check("fields", live.gameData?.mapNumber == 11 && live.activePlayer?.level == 12 && live.activePlayer?.currentGold == 850.5,
                   "mapNumber \(live.gameData?.mapNumber ?? 0), level \(live.activePlayer?.level ?? 0), gold \(live.activePlayer?.currentGold ?? 0)")
+            let abilityLevels: [String: Int] = live.activePlayer?.abilityLevels ?? [:]
+            let expectedLevels: [String: Int] = ["Q": 5, "W": 3, "E": 1, "R": 2]
+            check("ability levels", abilityLevels == expectedLevels, "\(abilityLevels.sorted { $0.key < $1.key }.map { "\($0.key)\($0.value)" }.joined(separator: " ")) (the passive has no level)")
             let dragon = kept.first { $0.name == "DragonKill" }
             let turret = kept.first { $0.name == "TurretKilled" }
             check("event fields", dragon?.stolen == false && dragon?.dragonType == "Fire" && turret?.structure == "Turret_T2_C_05_A",
@@ -545,19 +760,24 @@ extension SnapshotRunner.Delegate {
         check("odd shapes", oddShapes == 3, "\(oddShapes) of 3 payloads with misshapen events or runes still decoded")
         // The newer fields read as missing when they have the wrong type; the older ones still decode.
         let oddFields = #"""
-        {"activePlayer": {"riotId": "A#1", "riotIdGameName": 5, "level": "12", "currentGold": "lots"},
+        {"activePlayer": {"riotId": "A#1", "riotIdGameName": 5, "level": "12", "currentGold": "lots",
+                          "abilities": {"Q": {"abilityLevel": 2}, "W": {"abilityLevel": "one"}, "E": 3, "R": {"abilityLevel": 0}}},
          "allPlayers": [{"championName": "Ahri", "team": "ORDER", "items": [], "scores": {}, "riotIdGameName": ["x"], "runes": 5}],
          "events": 7, "gameData": {"gameMode": "CLASSIC", "gameTime": 5.0, "mapNumber": "eleven"}}
         """#
         if let live = try? decoder.decode(LiveGameData.self, from: Data(oddFields.utf8)) {
             let player = live.allPlayers.first
             let missing = live.activePlayer?.riotIdGameName == nil && live.activePlayer?.level == nil && live.activePlayer?.currentGold == nil
+                && live.activePlayer?.abilityLevels == nil
                 && live.gameData?.mapNumber == nil && player?.riotIdGameName == nil && player?.runes?.keystone == nil && (live.events?.events ?? []).isEmpty
             check("odd field types", missing && live.activePlayer?.riotId == "A#1" && live.gameData?.gameTime == 5.0 && player?.championName == "Ahri",
-                  "level, gold, map number, game name and events read as missing and the runes as empty; riotId \(live.activePlayer?.riotId ?? "-"), time \(live.gameData?.gameTime ?? 0)")
+                  "level, gold, ability levels (two of four were readable), map number, game name and events read as missing and the runes as empty; riotId \(live.activePlayer?.riotId ?? "-"), time \(live.gameData?.gameTime ?? 0)")
         } else {
             check("odd field types", false, "did not decode")
         }
+        skillOrderTest()
+        spellTimerChatTest()
+        overlayWindowTest()
         // The first release's fields are still required: a player without a team fails the snapshot, as before.
         check("required fields", (try? decoder.decode(LiveGameData.self, from: Data(#"{"allPlayers": [{"championName": "Ahri", "items": [], "scores": {}}]}"#.utf8))) == nil,
               "a player without a team is rejected")
@@ -583,6 +803,7 @@ extension SnapshotRunner.Delegate {
             let mid = lanes[.mid] ?? []
             check("lane meta", (lanes[.top]?.count ?? 0) == 1 && mid.count == 3,
                   "top \(lanes[.top]?.count ?? 0), mid \(mid.count), Ahri tier \(mid.first?.tier ?? 0) role rate \(mid.first?.roleRate ?? 0), rip champions \(mid.filter(\.isRip).count)")
+            tierListTest(lanes)
         } else {
             check("lane meta", false, "did not decode")
         }
@@ -704,10 +925,10 @@ extension SnapshotRunner.Delegate {
         hotkeys.setInGameHotkeys(true)
         let held = hotkeys.inGameHotkeyCount
         hotkeys.setInGameHotkeys(false)
-        let expected = (settings.bookmarkHotkey ? 1 : 0) + (settings.objectiveHotkeys ? 2 : 0)
+        let expected = (settings.bookmarkHotkey ? 1 : 0) + (settings.objectiveHotkeys ? 2 : 0) + (settings.spellTimerHotkey ? 1 : 0)
         let registered = held == expected && hotkeys.inGameHotkeyCount == 0
         check("in-game hotkeys", registered,
-              "\(held) of \(expected) registered during a game, \(hotkeys.inGameHotkeyCount) after it" + (registered ? "" : " (another app may hold ⌃⇧B/D/N)"))
+              "\(held) of \(expected) registered during a game, \(hotkeys.inGameHotkeyCount) after it" + (registered ? "" : " (another app may hold ⌃⇧B/C/D/N)"))
 
         // Settings: the migration to version 4 adds the Objectives tile and leaves Augments off.
         let version = UserDefaults.standard.integer(forKey: "settingsVersion")

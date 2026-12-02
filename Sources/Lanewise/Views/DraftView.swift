@@ -105,7 +105,7 @@ private struct YourPickSection: View {
 }
 
 /// Whose games the numbers above come from: "Gold players · 17,438 games" (see `BuildCaption`).
-private struct BuildCaptionRow: View {
+struct BuildCaptionRow: View {
     let meta: ChampionMeta
     let mode: GameMode
 
@@ -120,11 +120,14 @@ private struct BuildCaptionRow: View {
     }
 }
 
-private struct RunesSection: View {
+/// The common rune page with Apply to Client. Draft shows it for your pick; the Champions screen for any champion.
+struct RunesSection: View {
     @Environment(GameMonitor.self) private var monitor
     let champion: Int?
     let load: MetaLoad<ChampionMeta>?
     let mode: GameMode
+    /// In champ select the page can also be imported on lock-in, and that import reports here.
+    var inDraft = true
 
     @State private var confirming = false
     @State private var applyState: ApplyState = .idle
@@ -136,6 +139,10 @@ private struct RunesSection: View {
     var body: some View {
         let page = load?.value?.runes
         InsetSection("Runes", trailing: page.map { "\(Format.percent($0.pickRate)) pick · \(Format.percent($0.winRate)) win" }) {
+            if inDraft, monitor.runePageSlotMissing {
+                slotWarning
+                RowDivider(inset: 0)
+            }
             switch load {
             case .loaded(let meta)?:
                 if let page = meta.runes {
@@ -154,11 +161,38 @@ private struct RunesSection: View {
             }
         }
         .onChange(of: champion) { _, _ in applyState = .idle }
+        // While the warning is up, look again every few seconds: deleting a page in League clears it.
+        .task(id: inDraft && monitor.runePageSlotMissing) {
+            while inDraft, monitor.runePageSlotMissing, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(4))
+                await monitor.checkRunePageSlot()
+            }
+        }
+    }
+
+    /// League's rune pages are full and none of them is Lanewise's: said as champ select starts, not at lock-in.
+    private var slotWarning: some View {
+        InsetRow {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 13)).foregroundStyle(Palette.caution)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("No free rune page in League").font(.system(size: 13, weight: .semibold))
+                Text("Delete one of your rune pages in the client and Lanewise can add its own. This goes away as soon as there is room.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.secondaryLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// What the lock-in import last did; nothing outside champ select, where there is no lock-in.
+    private var importStatus: GameMonitor.LoadoutImportStatus {
+        inDraft ? monitor.loadoutImport : .idle
     }
 
     private func footer(_ page: OPRunePage) -> some View {
         InsetRow {
-            Text(AppSettings.shared.importsLoadout
+            Text(inDraft && AppSettings.shared.importsLoadout
                  ? "Imported automatically when you lock in. Based on champion and role."
                  : "Based on champion and role. Not adjusted for the enemy team.")
                 .font(.system(size: 11))
@@ -174,7 +208,7 @@ private struct RunesSection: View {
                 Text(message).font(.system(size: 11)).foregroundStyle(Palette.negative).lineLimit(2)
             case .idle:
                 // Automatic import (on lock-in) reports here.
-                switch monitor.loadoutImport {
+                switch importStatus {
                 case .importing: ProgressView().controlSize(.small)
                 case .imported(let name, let parts):
                     Label("Imported \(ListFormatter.localizedString(byJoining: parts)) for \(name)", systemImage: "checkmark.circle.fill")
@@ -305,7 +339,7 @@ extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
-private struct SpellsAndSkillsSection: View {
+struct SpellsAndSkillsSection: View {
     let load: MetaLoad<ChampionMeta>?
 
     var body: some View {
@@ -380,7 +414,7 @@ struct SkillMatrix: View {
     }
 }
 
-private struct CommonBuildSection: View {
+struct CommonBuildSection: View {
     let load: MetaLoad<ChampionMeta>?
     let mode: GameMode
 

@@ -197,7 +197,10 @@ struct OPLaneMetaResponse: Decodable {
     struct Entry: Decodable {
         var champion: String?
         var play: Int?
+        /// Games won, for a win rate finer than `winRate`, which comes rounded to a whole percent.
+        var win: Int?
         var winRate: Double?
+        var kda: Double?
         var pickRate: Double?
         var banRate: Double?
         var roleRate: Double?
@@ -311,6 +314,7 @@ struct LaneMetaEntry: Hashable {
     /// Share of this champion's games played in this position.
     var roleRate: Double?
     var isRip: Bool
+    var kda: Double?
 }
 
 enum LaneAdvantage: Hashable {

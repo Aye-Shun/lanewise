@@ -193,7 +193,11 @@ final class OverlayManager {
         let alpha = AppSettings.shared.overlayOpacity
         for kind in [OverlayWindowKind.lanes, .hud] {
             if desired.contains(where: { $0.window == kind }) {
-                show(window(for: kind), alpha: alpha)
+                let window = window(for: kind)
+                // A full-screen game can change the display's resolution, which leaves a spot saved at the desktop's
+                // size hanging off the edge. Not while arranging: a tile being dragged goes where it's dragged.
+                if !isMoveMode { window.keepOnScreen() }
+                show(window, alpha: alpha)
             } else if let window = windows[kind], window.isVisible {
                 window.orderOut(nil)
             }
@@ -204,9 +208,17 @@ final class OverlayManager {
         if desired.contains(where: { $0.window == .hudTab }) {
             let hud = window(for: .hud)
             let tab = window(for: .hudTab)
-            if !tab.isVisible {
-                let anchor = hud.frame
-                tab.setFrameTopLeftPoint(NSPoint(x: anchor.minX, y: hudShown ? anchor.minY - 6 : anchor.maxY))
+            if hudShown {
+                // Under the HUD, or beside it when the screen ends first (a full-screen game at a lower resolution
+                // leaves less room below). Looked at again once the tile has its real size.
+                let screen = hud.screen?.frame ?? NSScreen.main?.frame ?? hud.frame
+                let wanted = OverlayWindow.tabOrigin(hud: hud.frame, tabSize: tab.frame.size, screen: screen)
+                let moved = abs(tab.frame.minX - wanted.x) > 0.5 || abs(tab.frame.maxY - wanted.y) > 0.5
+                if !tab.isVisible || (moved && !isMoveMode) { tab.setFrameTopLeftPoint(wanted) }
+            } else {
+                // On its own (ARAM): where the HUD would be, and wholly on the screen.
+                if !tab.isVisible { tab.setFrameTopLeftPoint(NSPoint(x: hud.frame.minX, y: hud.frame.maxY)) }
+                if !isMoveMode { tab.keepOnScreen() }
             }
             if hudShown && tab.parent == nil {
                 hud.addChildWindow(tab, ordered: .above)
@@ -258,9 +270,18 @@ final class OverlayManager {
     }
 }
 
-/// Borderless, non-activating panel above the game's fullscreen Space. It never becomes key, so
+/// Borderless, non-activating panel above the game in every window mode. It never becomes key, so
 /// the game keeps keyboard focus even when a panel is clicked.
 final class OverlayWindow: NSPanel {
+    /// One level above the shield macOS puts over a display that an app has taken for itself, which is what League's
+    /// Full Screen mode does (and above any window a game raises instead). The screen saver level used before sits
+    /// under that shield, so the tiles were there but hidden. The cursor is drawn higher still.
+    static let overlayLevel = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) + 1)
+    /// On every Space, alongside another app's full-screen window, and with every app under Stage Manager.
+    static let overlayBehavior: NSWindow.CollectionBehavior = [
+        .canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary, .ignoresCycle,
+    ]
+
     init<Content: View>(content: Content) {
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 300, height: 120),
@@ -269,8 +290,8 @@ final class OverlayWindow: NSPanel {
             defer: false
         )
         isFloatingPanel = true
-        level = .screenSaver
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        level = Self.overlayLevel
+        collectionBehavior = Self.overlayBehavior
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         backgroundColor = .clear
@@ -298,6 +319,52 @@ final class OverlayWindow: NSPanel {
         rect.origin.y = top - size.height
         setFrame(rect, display: true)
         invalidateShadow()
+    }
+
+    /// Where a tile of `frame` should sit so all of it is on a screen: where it is when it already fits on one,
+    /// otherwise slid back inside the screen it overlaps most (the first one when it's on none). A tile bigger than
+    /// the screen keeps its top-left corner in view.
+    static func onScreen(_ frame: CGRect, screens: [CGRect]) -> CGRect {
+        guard !screens.isEmpty, !screens.contains(where: { $0.contains(frame) }) else { return frame }
+        var best = screens[0]
+        var bestArea: CGFloat = -1
+        for screen in screens {
+            let overlap = screen.intersection(frame)
+            let area: CGFloat = overlap.isNull ? 0 : overlap.width * overlap.height
+            if area > bestArea {
+                best = screen
+                bestArea = area
+            }
+        }
+        var result = frame
+        let rightmost = best.maxX - frame.width
+        result.origin.x = rightmost < best.minX ? best.minX : min(max(frame.minX, best.minX), rightmost)
+        // Window coordinates grow upwards: the top edge is `maxY`.
+        let highest = best.maxY - frame.height
+        result.origin.y = highest < best.minY ? highest : min(max(frame.minY, best.minY), highest)
+        return result
+    }
+
+    /// The top-left corner for the Tab section: hanging under the HUD when that fits on the HUD's screen, otherwise
+    /// beside it (to the right, or to the left when the HUD is at the right edge) with the top edges level, lowered
+    /// only as far as the tile needs to fit. With no room anywhere it stays under the HUD.
+    static func tabOrigin(hud: CGRect, tabSize: CGSize, screen: CGRect, gap: CGFloat = 6) -> CGPoint {
+        let under = CGPoint(x: hud.minX, y: hud.minY - gap)
+        if under.y - tabSize.height >= screen.minY { return under }
+        var top = hud.maxY
+        if top - tabSize.height < screen.minY { top = screen.minY + tabSize.height }
+        top = min(top, screen.maxY)
+        let right = hud.maxX + gap
+        if right + tabSize.width <= screen.maxX { return CGPoint(x: right, y: top) }
+        let left = hud.minX - gap - tabSize.width
+        if left >= screen.minX { return CGPoint(x: left, y: top) }
+        return under
+    }
+
+    /// Moves the tile back onto a screen if part of it is off every one of them.
+    func keepOnScreen() {
+        let fitted = Self.onScreen(frame, screens: NSScreen.screens.map(\.frame))
+        if fitted != frame { setFrame(fitted, display: true) }
     }
 
     func useLayout(kind: OverlayWindowKind, layout: String) {

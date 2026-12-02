@@ -636,6 +636,11 @@ enum Format {
         value.map { "\(Int(($0 * 100).rounded()))%" } ?? "—"
     }
 
+    /// One decimal, for rates that are compared with each other: "51.3%".
+    static func percent1(_ value: Double?) -> String {
+        value.map { String(format: "%.1f%%", $0 * 100) } ?? "—"
+    }
+
     static func decimal(_ value: Double?) -> String {
         value.map { String(format: "%.1f", $0) } ?? "—"
     }
