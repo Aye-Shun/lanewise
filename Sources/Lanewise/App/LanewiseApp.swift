@@ -31,6 +31,9 @@ struct LanewiseApp: App {
                         .keyboardShortcut(item.shortcut, modifiers: .command)
                 }
             }
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Task { await AppUpdater.shared.checkInteractively() } }
+            }
             CommandGroup(replacing: .help) {
                 ReleaseNotesCommand()
             }
@@ -82,7 +85,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate()
         let monitor = GameMonitor.shared
-        monitor.onPhaseChange = { phase in OverlayManager.shared.handlePhase(phase) }
+        monitor.onPhaseChange = { phase in
+            OverlayManager.shared.handlePhase(phase)
+            // Between games is a good moment to look for a newer Lanewise (once a day at most).
+            if !phase.isInGame { Task { await AppUpdater.shared.checkIfDue() } }
+        }
         HotKeys.registerDefaults()
         LoginItem.enableByDefaultOnce()
         // Cached OP.GG answers are only good for 6 hours; clear out the ones nobody asked for in a week.
@@ -97,6 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         } else {
             monitor.start()
+            // Once things have settled after launch (Lanewise opens at login, sometimes before the network is up).
+            Task {
+                try? await Task.sleep(for: .seconds(30))
+                await AppUpdater.shared.checkIfDue()
+            }
         }
     }
 
@@ -133,6 +145,9 @@ struct MenuBarContent: View {
             if monitor.status == .demo {
                 Button("End Preview") { monitor.exitDemo() }
             }
+        }
+        Button(AppUpdater.shared.update.map { "Update to Lanewise \($0.version)…" } ?? "Check for Updates…") {
+            Task { await AppUpdater.shared.checkInteractively() }
         }
         SettingsLink { Text("Settings…") }
             .keyboardShortcut(",", modifiers: .command)

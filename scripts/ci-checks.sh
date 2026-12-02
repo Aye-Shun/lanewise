@@ -16,7 +16,7 @@ mkdir -p "$OUT/screens"
 LIMIT=150
 run() { perl -e 'alarm shift; exec @ARGV or exit 127' "$LIMIT" "$BIN" "$@"; }
 
-DIAGNOSTICS=(mode-test decode-test opgg-test session-test grade-test objective-test discord-test timer-test window-sizing tab-stress lookup-test)
+DIAGNOSTICS=(mode-test decode-test opgg-test session-test grade-test objective-test discord-test update-test timer-test window-sizing tab-stress lookup-test)
 SCENES=(overview history history-detail history-timeline lookup lookup-opgg lookup-states pool progress
         champions champions-search draft draft-noslot pickboard situational probuilds players players-inspector plan plan-loading scoreboard
         settings settings-general overlays overlays-aram loading loading-aram menubar tilt)
@@ -34,6 +34,49 @@ for scene in "${DIAGNOSTICS[@]}"; do
         echo "FAILED $scene:"; grep -E '^FAIL' "$OUT/$scene.log" | grep -Ev "$ALLOWED"; failed=1
     fi
 done
+
+# The updater's install step, on throwaway bundles: an "installed" 0.9.0 is replaced from a zipped 9.9.9, and a copy
+# changed after signing is refused. Nothing outside $OUT is touched.
+echo "::group::update-install-test"
+UPDATE="$OUT/update-install"
+rm -rf "$UPDATE"
+make_app() {  # make_app <folder> <version>
+    local app="$1/Lanewise.app"
+    mkdir -p "$app/Contents/MacOS"
+    cp "$BIN" "$app/Contents/MacOS/Lanewise"
+    cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Lanewise</string>
+    <key>CFBundleIdentifier</key><string>local.lanewise.app</string>
+    <key>CFBundleExecutable</key><string>Lanewise</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>$2</string>
+    <key>CFBundleVersion</key><string>1</string>
+</dict>
+</plist>
+PLIST
+    codesign --force --sign - "$app" >/dev/null 2>&1
+}
+make_app "$UPDATE/installed" 0.9.0
+make_app "$UPDATE/new" 9.9.9
+make_app "$UPDATE/changed" 9.9.9
+printf 'x' >> "$UPDATE/changed/Lanewise.app/Contents/MacOS/Lanewise"
+ditto -c -k --keepParent "$UPDATE/new/Lanewise.app" "$UPDATE/Lanewise.zip"
+ditto -c -k --keepParent "$UPDATE/changed/Lanewise.app" "$UPDATE/Changed.zip"
+run --snapshot "$OUT/update-install-test.png" --scene update-install-test --zip "$UPDATE/Lanewise.zip" \
+    --bad-zip "$UPDATE/Changed.zip" --target "$UPDATE/installed/Lanewise.app" 2>&1 | tee "$OUT/update-install-test.log"
+status=${PIPESTATUS[0]}
+echo "::endgroup::"
+if [[ $status -ne 0 ]]; then echo "FAILED update-install-test: exit status $status"; failed=1; fi
+if grep -E '^FAIL' "$OUT/update-install-test.log" >/dev/null; then
+    echo "FAILED update-install-test:"; grep -E '^FAIL' "$OUT/update-install-test.log"; failed=1
+fi
+# Four checks must have run: a scene that printed nothing proves nothing.
+if [[ $(grep -cE '^ok  ' "$OUT/update-install-test.log") -lt 4 ]]; then echo "FAILED update-install-test: fewer than 4 checks ran"; failed=1; fi
+rm -rf "$UPDATE"
 
 for scene in "${SCENES[@]}"; do
     for appearance in dark light; do

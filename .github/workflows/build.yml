@@ -53,3 +53,23 @@ jobs:
         with:
           name: Lanewise
           path: build/Lanewise.zip
+
+  # A version that reaches main and has no release yet gets one, with the app built above. The app's Update button
+  # installs the latest release, so this is what delivers a new version. Only this job may write, and only on main.
+  release:
+    needs: [build, package]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lanewise
+          path: build
+      - name: Release this version if it has none
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release.sh

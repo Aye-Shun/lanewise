@@ -8,8 +8,9 @@ import SwiftUI
 /// champions, champions-search, draft, draft-noslot, pickboard, situational, probuilds, players, players-inspector, plan,
 /// plan-loading, scoreboard, settings, settings-general, overlays, overlays-aram, loading, loading-aram, menubar, tilt.
 /// Diagnostics (they print instead of rendering): timer-test, tab-stress, window-sizing, objective-test,
-/// decode-test, opgg-test, mode-test, session-test, grade-test, discord-test, and lookup-test, which asks OP.GG about
-/// `--riot-id` only with `--live`.
+/// decode-test, opgg-test, mode-test, session-test, grade-test, discord-test, update-test (and update-install-test,
+/// which `scripts/ci-checks.sh` runs on throwaway bundles), and lookup-test, which asks OP.GG about `--riot-id` only
+/// with `--live`.
 /// Add `--appearance light` to render the light appearance, and `--sort meta|matchup|teamFit|mine` to
 /// pick the pick board's order in `pickboard`. Scenes never write settings.
 @MainActor
@@ -62,6 +63,15 @@ enum SnapshotRunner {
         private func render() async {
             if scene == "mode-test" {
                 Self.modeTest()
+                return
+            }
+            // The updater's checks need no static data and no preview.
+            if scene == "update-test" {
+                await UpdateDiagnostics.run()
+                return
+            }
+            if scene == "update-install-test" {
+                await UpdateDiagnostics.installTest(arguments: CommandLine.arguments)
                 return
             }
             await DataDragon.shared.load()
@@ -292,7 +302,7 @@ enum SnapshotRunner {
                 size = CGSize(width: 520, height: 1760)
             case "settings-general":
                 view = AnyView(GeneralSettings().frame(width: 520))
-                size = CGSize(width: 520, height: 1860)
+                size = CGSize(width: 520, height: 2030)
             case "overlays", "overlays-aram", "loading", "loading-aram":
                 // (The preview shows everything a held Tab would, so this only makes it explicit.)
                 if scene == "overlays-aram" { OverlayManager.shared.debugTabOverride = true }

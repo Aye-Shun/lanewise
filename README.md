@@ -37,6 +37,11 @@ xattr -dr com.apple.quarantine /Applications/Lanewise.app
 
 Or [build it yourself](#build-from-source).
 
+After that, Lanewise updates itself: when a newer version is out, Overview and **Settings → General → Updates**
+offer it, and *Update and Reopen* downloads it, checks it, puts it in place of the copy you have and reopens
+Lanewise with your settings as they were. *Lanewise → Check for Updates…* (also in the menu bar menu) looks
+right away. This works for the app in your Applications folder; a copy built from source is rebuilt instead.
+
 ## Features
 
 ### Champ select
@@ -214,12 +219,15 @@ yourself.
 | [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | Champion, item, rune and summoner spell data and icons. The data files of the current patch are kept on this Mac (in its caches folder), so Lanewise still has them when it opens at login before the network is up; a launch only asks for the patch number. |
 | [CommunityDragon](https://communitydragon.org) | Icons for rune stat shards, which Data Dragon doesn't include. |
 | Discord app (local socket on this Mac) | Rich Presence, only if you turn on Discord status: your champion, mode and game time, sent to the Discord app running on this Mac and nowhere else. |
+| [GitHub](https://github.com/Aye-Shun/lanewise/releases) | Updates. Lanewise asks GitHub for this repository's latest release, once a day at most and never during a game or champ select (Settings → General → *Check for updates automatically*), and downloads `Lanewise.zip` from that release only when you click Update. Nothing about you or your games is sent. |
 
 **What Lanewise changes in the client**, each only when its setting is on: its own "Lanewise: *champion*"
 rune page and item set, and your summoner spells, when you lock in (or the rune page when you click
 *Apply to Client*, or a top player's runes and items when you click *Use these runes and items*); and accepting
 a match when auto-accept is on. It never sends your client
-credentials anywhere, and there are no accounts or analytics. Game timelines (your last 50 games) are
+credentials anywhere, and there are no accounts or analytics. When you click Update, Lanewise replaces its own
+app with the newer one: the download must come from this repository's releases over HTTPS, be Lanewise, be a
+later version and pass macOS's signature check, or the copy you have stays exactly as it was. Game timelines (your last 50 games) are
 stored on this Mac, in `~/Library/Application Support/Lanewise/Timelines`, and your recent results (the
 newest 300 games, for the session and Progress) in `~/Library/Application Support/Lanewise/session.json`.
 
@@ -264,12 +272,19 @@ Diagnostic scenes print checks instead of rendering: `window-sizing`, `tab-stres
 analysis, matchup, augment and lane meta payloads decode, the tier list's order and search, the skill to level
 next, the spell timers' chat line and how the clipboard follows it, the preview's event log, and the static data read back from disk), `opgg-test` (OP.GG answers, and an answer kept on disk is used when it can't be reached),
 `mode-test` (which queue is which game mode), `session-test` (the session store: recording, saving and the sample day),
-`grade-test` (the sample games' grades) and `discord-test` (the Rich Presence payloads for each preview phase,
-without connecting).
+`grade-test` (the sample games' grades), `discord-test` (the Rich Presence payloads for each preview phase,
+without connecting) and `update-test` (the updater: version numbers, what it offers and what it refuses; its
+last line asks GitHub for the latest release and only reports). `update-install-test` runs the updater's
+install step, and `scripts/ci-checks.sh` gives it throwaway app bundles to replace.
 
 `scripts/ci-checks.sh` runs every diagnostic scene (a line that starts with `FAIL` fails it) and renders every
 snapshot scene in both appearances into `build/checks`. GitHub Actions runs it on every push and pull request
 and keeps the screenshots as an artifact, next to a universal `Lanewise.zip` built from `main`.
+
+**Releasing.** Raise the version in `scripts/build-app.sh` and add its notes to `ReleaseNotesView`. When that
+reaches `main` and the checks pass, the `release` job publishes `v<version>` with the universal `Lanewise.zip`
+and those notes (`scripts/release.sh`; a version that already has a release is left alone). That release is
+what every installed copy's Update button picks up.
 
 `lookup-test` checks Player Lookup against OP.GG and contacts OP.GG only with `--live`. Then it looks up the
 Riot ID and region given by `--riot-id` and `--region` (a public pro, `Hide on bush#KR1` in KR, by default) and
@@ -289,8 +304,8 @@ Sources/Lanewise/
   Model/        player profiles, stats, tags, premades, match history, champion pool,
                 duo partners, challenges
   Services/     GameMonitor (polling and state), profile loader, account data, match history,
-                player lookup, post-game summary, session history, game timelines, notifications
-                and login item
+                player lookup, post-game summary, session history, game timelines, notifications,
+                login item and the updater
   Overlay/      overlay windows, hotkeys, HUD and Lanes tiles
   Views/        main window screens and design system
   Demo/         preview data

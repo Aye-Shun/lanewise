@@ -147,6 +147,8 @@ final class AppSettings {
     }
     /// Marking (or clearing) an enemy spell puts the spells that are down, and when they're back, on the clipboard.
     var autoCopySpellTimers: Bool { didSet { defaults.set(autoCopySpellTimers, forKey: "autoCopySpellTimers") } }
+    /// Ask GitHub once a day whether a newer Lanewise is out. Installing it always takes a click.
+    var checksForUpdates: Bool { didSet { defaults.set(checksForUpdates, forKey: "checksForUpdates") } }
     /// OP.GG region for Player Lookup when League isn't running; nil follows the account's region.
     var lookupRegion: String? { didSet { Self.store(lookupRegion, "lookupRegion", defaults) } }
     var lastKnownRegion: String? { didSet { Self.store(lastKnownRegion, "lastKnownRegion", defaults) } }
@@ -216,6 +218,7 @@ final class AppSettings {
         bookmarkHotkey = d.object(forKey: "bookmarkHotkey") as? Bool ?? true
         spellTimerHotkey = d.object(forKey: "spellTimerHotkey") as? Bool ?? true
         autoCopySpellTimers = d.object(forKey: "autoCopySpellTimers") as? Bool ?? true
+        checksForUpdates = d.object(forKey: "checksForUpdates") as? Bool ?? true
         lookupRegion = d.string(forKey: "lookupRegion")
         lastKnownRegion = d.string(forKey: "lastKnownRegion")
         showSituationalItems = d.object(forKey: "showSituationalItems") as? Bool ?? true
