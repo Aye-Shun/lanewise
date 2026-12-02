@@ -28,7 +28,7 @@ struct LanewiseApp: App {
             CommandMenu("Go") {
                 ForEach(SidebarItem.allCases) { item in
                     Button(item.title) { Navigation.shared.selection = item }
-                        .keyboardShortcut(item.shortcut, modifiers: .command)
+                        .keyboardShortcut(item.shortcut.map { KeyboardShortcut($0, modifiers: .command) })
                 }
             }
             CommandGroup(after: .appInfo) {

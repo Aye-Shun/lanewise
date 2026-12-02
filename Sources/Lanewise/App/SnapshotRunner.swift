@@ -5,7 +5,7 @@ import SwiftUI
 /// UI without a running game: `Lanewise --snapshot out.png --scene draft`.
 ///
 /// Scenes: overview, history, history-detail, history-timeline, lookup, lookup-opgg, lookup-lobby, lookup-states,
-/// pool, progress, champions, champions-search, champions-aram, draft, draft-noslot, pickboard, situational, probuilds, players, players-inspector, plan,
+/// pool, progress, champions, champions-search, champions-aram, tft, draft, draft-noslot, pickboard, situational, probuilds, players, players-inspector, plan,
 /// plan-loading, scoreboard, settings, settings-general, overlays, overlays-aram, loading, loading-aram, menubar, tilt.
 /// Diagnostics (they print instead of rendering): timer-test, tab-stress, window-sizing, objective-test,
 /// decode-test, opgg-test, mode-test, session-test, grade-test, discord-test, update-test (and update-install-test,
@@ -284,6 +284,31 @@ enum SnapshotRunner {
             case "champions", "champions-search", "champions-aram":
                 navigation.selection = .champions
                 size.height = 1240
+            case "tft":
+                navigation.selection = .tft
+                let tft = TFTStore.shared
+                await tft.ensure()
+                var tftURLs: [URL?] = []
+                for deck in tft.decks?.value ?? [] {
+                    for unit in deck.final.units {
+                        tftURLs.append(tft.statics.championIcon(unit.key))
+                        tftURLs += unit.items.map { tft.statics.itemIcon($0) }
+                    }
+                    tftURLs += deck.final.traits.map { tft.statics.traitIcon($0.key) }
+                }
+                if let recipes = tft.recipes?.value {
+                    for first in recipes.components {
+                        tftURLs.append(tft.statics.itemIcon(first))
+                        for second in recipes.components {
+                            if let item = recipes.item(first, second) { tftURLs.append(tft.statics.itemIcon(item)) }
+                        }
+                    }
+                }
+                let tftWarm = Set(tftURLs.compactMap { $0 })
+                await withTaskGroup(of: Void.self) { group in
+                    for url in tftWarm { group.addTask { _ = await ImageCache.shared.image(for: url) } }
+                }
+                size.height = 1620
             case "lookup-lobby":
                 // The champ select chat, pasted: the sample team of five, and one Riot ID nobody has.
                 navigation.selection = .lookup
@@ -388,6 +413,62 @@ extension SnapshotRunner.Delegate {
 
     static func mode(_ scene: String) -> GameMonitor.DemoMode {
         ["overlays-aram", "loading-aram"].contains(scene) ? .aramMayhem : .ranked
+    }
+
+    /// Diagnostic: the TFT Comps screen's data from trimmed samples of OP.GG's and Riot's files.
+    @MainActor
+    static func tftTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        guard let parsed = try? TFTStore.parseDecks(Data(Fixtures.tftDecks.utf8)) else {
+            check("TFT comps", false, "did not decode")
+            return
+        }
+        let decks: [TFTDeck] = parsed.decks
+        let names: [String] = decks.map(\.name)
+        // The OP comp comes first; the entry without an id is dropped.
+        let listOK: Bool = names == ["Classical Jhin", "Slayer Viego"] && parsed.games == 761944 && decks.first?.tier == "OP"
+        check("TFT comps", listOK, "\(decks.count) of 3 entries kept, best tier first: \(names), over \(parsed.games ?? 0) games")
+        guard let viego = decks.first(where: { $0.id == "deck-s" }), let jhin = decks.first(where: { $0.id == "deck-op" }) else {
+            check("TFT board", false, "a comp is missing")
+            return
+        }
+        let order: [String] = viego.final.unitsByImportance.map(\.key)
+        let carry: TFTUnit? = viego.final.unit(x: 2, y: 3)
+        let mel: TFTUnit? = viego.final.unit(x: 7, y: 1)
+        let boardOK: Bool = order == ["DA_Viego19", "DA_Mel19", "DA_Braum19"] && carry?.key == "DA_Viego19" && carry?.items.count == 3
+            && mel?.items == ["DA_BlueBuff"] && mel?.stars == 3 && viego.final.hasPositions
+        check("TFT board", boardOK, "carries first: \(order); Viego on hex 2,3 with \(carry?.items.count ?? 0) items; an empty item slot is skipped")
+        let traits: [String] = viego.final.traits.map { "\($0.units) \($0.key)" }
+        let stagesOK: Bool = viego.stages == [.early, .final] && viego.early?.level == 5 && viego.early?.units.first?.key == "DA_Braum19"
+            && viego.board(.middle) == viego.final && traits.first == "4 DA_Slayer19" && viego.final.traits.last?.isActive == false
+        check("TFT stages and traits", stagesOK, "boards: \(viego.stages.map(\.rawValue)), the early one at level \(viego.early?.level ?? 0); traits, highest tier first: \(traits)")
+        // OP.GG sends 0, 0 when it has no hex; an unreadable unit is skipped, the rest of the comp stays.
+        let unplacedOK: Bool = !jhin.final.hasPositions && jhin.final.units.count == 2 && jhin.final.unit(x: 0, y: 0) == nil && jhin.stages == [.final]
+        check("TFT comp without positions", unplacedOK, "\(jhin.final.units.count) of 3 units kept, none on a hex, \(jhin.stages.count) board")
+
+        guard let recipes = try? TFTStore.parseRecipes(Data(Fixtures.tftItems.utf8)) else {
+            check("TFT item recipes", false, "did not decode")
+            return
+        }
+        let sword = "DA_Component_BFSword"
+        let bow = "DA_Component_RecurveBow"
+        let sheetOK: Bool = recipes.components == [sword, bow] && recipes.item(sword, sword) == "DA_Deathblade"
+            && recipes.item(sword, bow) == "DA_GiantSlayer" && recipes.item(bow, sword) == "DA_GiantSlayer" && recipes.item(bow, bow) == "DA_RedBuff"
+        let textOK: Bool = recipes.descriptions["DA_Deathblade"] == "Gain 55% Attack Damage.\n\nDeal 10% bonus damage."
+            && recipes.descriptions["DA_GiantSlayer"] == "Deal more damage to tanks."
+        check("TFT item recipes", sheetOK && textOK, "\(recipes.components.count) components in the sheet's order (the Spatula isn't one), either order of two gives the item, descriptions without markup: \(textOK)")
+
+        let statics = TFTStore.statics(champions: Data(Fixtures.tftChampions.utf8), items: Data(Fixtures.tftItemsStatic.utf8),
+                                       traits: Data(Fixtures.tftTraits.utf8), patch: "16.23.1")
+        let icon: String = statics.championIcon("DA_Viego19")?.absoluteString ?? ""
+        let spaced: String = statics.itemIcon("DA_Component_BFSword")?.absoluteString ?? ""
+        let namesOK: Bool = statics.championName("DA_Braum19") == "Braum" && statics.champions["DA_Viego19"]?.cost == 4 && statics.traitName("DA_RnB19") == "R&B"
+            && statics.champions.count == 2
+        let urlsOK: Bool = icon == "https://ddragon.leagueoflegends.com/cdn/16.23.1/img/tft-champion/DA_Viego19.png"
+            && spaced.hasSuffix("/img/tft-item/DA%20Component%20BFSword.png")
+        let fallbackOK: Bool = statics.championName("DA_MissFortune19") == "Miss Fortune" && TFTStatic().championIcon("DA_Viego19") == nil
+        check("TFT names and icons", namesOK && urlsOK && fallbackOK,
+              "\(statics.champions.count) champions (one keyed by a path, one unreadable entry skipped), icon \(icon); an id Riot's file lacks reads \(statics.championName("DA_MissFortune19"))")
     }
 
     /// Diagnostic: the LP graph's line, worked back from a rank with each game's LP change.
@@ -880,6 +961,7 @@ extension SnapshotRunner.Delegate {
         overlayWindowTest()
         lpHistoryTest()
         lobbyPasteTest()
+        tftTest()
         // The first release's fields are still required: a player without a team fails the snapshot, as before.
         check("required fields", (try? decoder.decode(LiveGameData.self, from: Data(#"{"allPlayers": [{"championName": "Ahri", "items": [], "scores": {}}]}"#.utf8))) == nil,
               "a player without a team is rejected")

@@ -520,6 +520,7 @@ struct OverlaySettings: View {
 struct PrivacySettings: View {
     private let rows: [(String, String, String)] = [
         ("desktopcomputer", "Player data", "Read from your League client on this Mac, including your friends list, only to spot duo partners in your games. Your client credentials never leave it."),
+        ("hexagon", "TFT comps", "OP.GG's public comps and item recipes, and Riot's names and icons, loaded when you open TFT Comps. The same for everyone: nothing about you is sent, and no TFT game is read."),
         ("globe", "Builds and opponents", "From OP.GG's public API. Champion names, roles, game mode and your rank tier. For top players' builds, the region you pick in Settings and the Riot IDs of the players on OP.GG's public champion leaderboard (nobody from your games). The Riot ID and region you search, only when you look a player up without League running."),
         ("photo.on.rectangle", "Icons and game data", "From Riot's Data Dragon, plus a few rune icons from CommunityDragon."),
         ("square.and.pencil", "Changes to your client", "Its own \"Lanewise: <champion>\" rune page and item set, and your summoner spells, when you lock in (each has its own switch); the rune page when you click Apply to Client; a top player's build as its own rune page and item set (or just the item set) when you click \"Use these runes and items\"; and accepting a match when auto-accept is on. Your other pages and sets are never touched. No accounts, no tracking."),
@@ -549,6 +550,11 @@ struct PrivacySettings: View {
 
 struct ReleaseNotesView: View {
     private let releases: [(String, [String])] = [
+        ("1.5", [
+            "TFT Comps: a new screen with OP.GG's meta comps for Teamfight Tactics. Each comp shows its board with where every unit stands, the boards on the way there (around level 5 and 7), the items for each carry and the order to give them, and its traits",
+            "TFT item recipes: the sheet of what two components make, with what each item does",
+            "It is a reference for before and between games. Lanewise still leaves TFT games alone: it doesn't read your board and gives no advice during a game, which is what Riot's rules for TFT ask",
+        ]),
         ("1.4", [
             "LP over time: Progress now opens with a graph of your ladder position game by game, worked back from your rank with the LP change of each ranked game Lanewise recorded. Solo/Duo and Flex",
             "ARAM on champion pages: switch any champion's page in Champions between Ranked and ARAM for its ARAM runes, spells, skill order and build",
