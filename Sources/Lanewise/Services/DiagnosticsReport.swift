@@ -59,7 +59,6 @@ enum DiagnosticsReport {
         for (index, screen) in screens.enumerated() {
             lines.append("  #\(index + 1): \(rect(screen.frame)) at \(Int(screen.backingScaleFactor))x\(screen == NSScreen.main ? " [main]" : "")")
         }
-        lines.append("A display is taken over by an app: \(yes(displayCaptured))")
 
         // League.
         let mode = monitor.gameMode
@@ -135,14 +134,6 @@ enum DiagnosticsReport {
             found.append(ForeignWindow(owner: owner, bounds: bounds, layer: layer))
         }
         return found
-    }
-
-    /// Whether an app has taken a display for itself, which is how some games do Full Screen.
-    private static var displayCaptured: Bool {
-        var count: UInt32 = 0
-        var displays = [CGDirectDisplayID](repeating: 0, count: 8)
-        guard CGGetActiveDisplayList(8, &displays, &count) == .success else { return false }
-        return displays.prefix(Int(count)).contains { CGDisplayIsCaptured($0) != 0 }
     }
 
     private static var architecture: String {

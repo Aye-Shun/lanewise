@@ -96,7 +96,8 @@ struct HotkeyBinding: Codable, Hashable {
     var keyboardShortcut: KeyboardShortcut? {
         let name = KeyNames.name(for: keyCode)
         guard name.count == 1, let character = name.lowercased().first else { return nil }
-        var modifiers: EventModifiers = []
+        // SwiftUI's, not Carbon's type of the same name.
+        var modifiers: SwiftUI.EventModifiers = []
         if control { modifiers.insert(.control) }
         if option { modifiers.insert(.option) }
         if shift { modifiers.insert(.shift) }
