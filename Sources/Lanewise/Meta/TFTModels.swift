@@ -385,12 +385,25 @@ struct TFTRecipes: Equatable {
         first < second ? "\(first)|\(second)" : "\(second)|\(first)"
     }
 
-    /// OP.GG's descriptions carry line breaks as HTML.
+    /// OP.GG's descriptions are the game's tooltips: line breaks as HTML, icon tokens ("%i:scaleAD%"), and a "?"
+    /// where the game fills in a number as it is played ("Gold collected: ?"). The text is kept, the rest isn't.
     static func plain(_ text: String) -> String {
         var result = text.replacingOccurrences(of: "<br>", with: "\n", options: .caseInsensitive)
         while let open = result.firstIndex(of: "<"), let close = result[open...].firstIndex(of: ">") {
             result.removeSubrange(open...close)
         }
+        result = result.replacingOccurrences(of: "%i:[A-Za-z0-9_]+%?", with: "", options: .regularExpression)
+        result = result.replacingOccurrences(of: " ?\\(\\?+ ?[A-Za-z]*\\)", with: "", options: .regularExpression)
+        var lines: [String] = []
+        for raw in result.components(separatedBy: "\n") {
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            // A counter the game keeps ("Current Hats: ?") says nothing outside a game.
+            if line.hasSuffix(": ?") || line.hasSuffix(":?") { continue }
+            if line.hasSuffix(".?") { line.removeLast() }
+            while line.contains("  ") { line = line.replacingOccurrences(of: "  ", with: " ") }
+            lines.append(line)
+        }
+        result = lines.joined(separator: "\n")
         while result.contains("\n\n\n") { result = result.replacingOccurrences(of: "\n\n\n", with: "\n\n") }
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
