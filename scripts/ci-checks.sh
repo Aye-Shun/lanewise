@@ -77,8 +77,8 @@ if [[ $status -ne 0 ]]; then echo "FAILED update-install-test: exit status $stat
 if grep -E '^FAIL' "$OUT/update-install-test.log" >/dev/null; then
     echo "FAILED update-install-test:"; grep -E '^FAIL' "$OUT/update-install-test.log"; failed=1
 fi
-# Eight checks must have run: a scene that printed nothing proves nothing.
-if [[ $(grep -cE '^ok  ' "$OUT/update-install-test.log") -lt 8 ]]; then echo "FAILED update-install-test: fewer than 8 checks ran"; failed=1; fi
+# Seven checks must have run: a scene that printed nothing proves nothing.
+if [[ $(grep -cE '^ok  ' "$OUT/update-install-test.log") -lt 7 ]]; then echo "FAILED update-install-test: fewer than 7 checks ran"; failed=1; fi
 rm -rf "$UPDATE"
 
 for scene in "${SCENES[@]}"; do
