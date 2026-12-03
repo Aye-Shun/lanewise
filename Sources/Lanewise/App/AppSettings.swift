@@ -138,7 +138,7 @@ final class AppSettings {
             HotKeys.shared.refreshInGameHotkeys()
         }
     }
-    /// ⌃⇧C copies the enemy spells that are down, and when they're back, for team chat (registered only during a game).
+    /// ⌃⇧C copies the enemy spells that are down, and when they're back, to paste outside the game (registered only during a game).
     var spellTimerHotkey: Bool {
         didSet {
             defaults.set(spellTimerHotkey, forKey: "spellTimerHotkey")

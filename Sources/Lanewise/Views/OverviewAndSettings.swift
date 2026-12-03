@@ -35,13 +35,8 @@ struct OverviewView: View {
                     LabeledContent("Toggle Next Item") { Keycap(key: settings.shopKeyName) }
                 }
                 LabeledContent("Time an enemy spell") { Text("Click its icon").foregroundStyle(Palette.secondaryLabel) }
-                if settings.autoCopySpellTimers {
-                    LabeledContent("Tell your team about timed spells") {
-                        HStack(spacing: 6) {
-                            Text("paste in chat").font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel)
-                            KeycapRow(keys: ["⌘", "V"])
-                        }
-                    }
+                LabeledContent("Tell your team about a timed spell") {
+                    Text("Type the time under its name").foregroundStyle(Palette.secondaryLabel)
                 }
                 LabeledContent("Hide a tile until the next game") { Keycap(key: "×") }
                 LabeledContent("Overlay on or off") { KeycapRow(keys: settings.binding(.overlay).keys) }
@@ -476,9 +471,9 @@ struct OverlaySettings: View {
                     }
                 }
             } header: {
-                Text("Spell timers for team chat")
+                Text("Copying spell timers")
             } footer: {
-                Text("When you mark an enemy spell, the spells still down and the game time each is back go on the clipboard, like “Yasuo Flash 12:35, Zed Ignite 14:02”. Open chat in game and paste. A spell that comes back drops off, and the line leaves the clipboard when the game ends. Marking a spell replaces what was on the clipboard; anything you copy afterwards is left alone. The shortcut only works during a game.")
+                Text("League's in-game chat doesn't take text copied outside the game, so there you type: the game time each marked spell is back shows under the enemy's name in Spell Timers. The copy is for Discord or another app. When you mark an enemy spell, the spells still down and the time each is back go on the clipboard, like “Yasuo Flash 12:35, Zed Ignite 14:02”. A spell that comes back drops off, and the line leaves the clipboard when the game ends. Marking a spell replaces what was on the clipboard; anything you copy afterwards is left alone. The shortcut only works during a game.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
@@ -608,7 +603,7 @@ struct PrivacySettings: View {
         ("internaldrive", "Game timelines and results", "Game timelines and your recent results (for the session and Progress) are stored on this Mac, never sent anywhere. The last 50 timelines and 300 results are kept; turn timelines off in General settings."),
         ("bubble.left", "Discord status", "Off unless you turn it on; sent only to the Discord app on this Mac."),
         ("arrow.down.circle", "Updates", "Lanewise asks GitHub for its latest release, once a day at most (turn that off in General settings), and downloads a new version from there only when you click Update. Nothing about you or your games is sent."),
-        ("doc.on.clipboard", "Your clipboard", "Written when you mark an enemy spell (the timers for team chat, unless you turn that off) and when you click a Copy button. Read only when you click Paste Lobby in Player Lookup, to find the Riot IDs in what you copied from the lobby's chat; nothing else on it is kept or sent."),
+        ("doc.on.clipboard", "Your clipboard", "Written when you mark an enemy spell (the timers, to paste outside the game, unless you turn that off) and when you click a Copy button. Read only when you click Paste Lobby in Player Lookup, to find the Riot IDs in what you copied from the lobby's chat; nothing else on it is kept or sent."),
         ("stethoscope", "Diagnostics", "Copy Diagnostics puts a description of your screens, windows and settings on the clipboard, and nowhere else. It has no Riot ID and no player names in it."),
     ]
 
@@ -633,6 +628,10 @@ struct PrivacySettings: View {
 
 struct ReleaseNotesView: View {
     private let releases: [(String, [String])] = [
+        ("1.6.1", [
+            "Spell Timers shows the game time each marked spell is back, under the enemy's name, so you can type it to your team",
+            "The copied timers were never going to paste into League's chat: the game ignores text copied outside it. Lanewise no longer says they will; the copy is for Discord or another app",
+        ]),
         ("1.6", [
             "TFT units and items: TFT Comps has two new lists. Units shows the item builds each unit ends games with most and the single items it holds most; Items shows what each item does, what it is built from and which units hold it most. Click a unit or an item on a comp to get there",
             "Search TFT Comps by comp, unit or trait",

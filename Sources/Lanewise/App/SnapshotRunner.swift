@@ -847,6 +847,20 @@ extension SnapshotRunner.Delegate {
         check("spell timers down", orderOK,
               "\(down.count) of \(marked) marked spells down at 1:40 (\(CooldownTracker.chatLine(down) ?? "none")), \(later.count) long after")
 
+        // What the tile shows under an enemy's name to type in chat: the game time each marked spell is back, in the
+        // order of their two spells, and nothing once it is back or for an enemy with nothing marked.
+        var typedOK: Bool = false
+        var typed: [String] = []
+        if enemies.count >= 3, let second = DataDragon.shared.spell(live: enemies[0].summonerSpells?.summonerSpellTwo) {
+            tracker.toggle(player: enemies[0], slot: 1, spell: second, now: 130)
+            typed = tracker.backAt(player: enemies[0], now: 140)
+            let lines: [String] = (CooldownTracker.chatLine(tracker.tracked(enemies: [enemies[0]], now: 140)) ?? "").components(separatedBy: ", ")
+            let sameTimes: Bool = Set(lines.compactMap { $0.components(separatedBy: " ").last }) == Set(typed)
+            typedOK = typed.count == 2 && sameTimes && tracker.backAt(player: enemies[0], now: 5000).isEmpty
+                && tracker.backAt(player: enemies[2], now: 140).isEmpty
+        }
+        check("spell timers to type", typedOK, "both spells marked on one enemy read \(typed.joined(separator: " · ")) under the name; nothing once they are back")
+
         // The clipboard follows the timers as they are marked. A pasteboard of its own stands in for the clipboard.
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

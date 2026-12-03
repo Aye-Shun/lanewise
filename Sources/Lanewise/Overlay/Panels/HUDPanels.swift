@@ -155,7 +155,8 @@ struct LanePlayerCell: View {
 // MARK: - Spell Timers
 
 /// One row per enemy, top to bottom: champion, name, and their two summoner spells. Click a spell
-/// when you see it cast: it greys out, a pie wedge unwinds, and the countdown ticks live.
+/// when you see it cast: it greys out, a pie wedge unwinds, and the countdown ticks live. Under the name is the
+/// game time the spell is back, which is what a player types to their team (League's chat can't be pasted into).
 struct SpellTimersPanel: View {
     @Environment(GameMonitor.self) private var monitor
     @Environment(OverlayManager.self) private var overlay
@@ -174,10 +175,23 @@ struct SpellTimersPanel: View {
                         let dead = enemy.isDead == true
                         HStack(spacing: 6 * scale) {
                             Avatar(champion: DataDragon.shared.championKey(live: enemy), size: 24, ally: false, dead: dead)
-                            Text(enemy.championName)
-                                .sfont(11, .medium)
-                                .foregroundStyle(dead ? Palette.secondaryLabel : Palette.label)
-                                .lineLimit(1)
+                            let back: [String] = CooldownTracker.shared.backAt(player: enemy, now: now)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(enemy.championName)
+                                    .sfont(11, .medium)
+                                    .foregroundStyle(dead ? Palette.secondaryLabel : Palette.label)
+                                    .lineLimit(1)
+                                // Never taller than the spell icons beside it, so a marked spell doesn't move the rows.
+                                if !back.isEmpty {
+                                    Text(back.joined(separator: " · "))
+                                        .font(.numeral(9 * scale, .semibold))
+                                        .foregroundStyle(Palette.secondaryLabel)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                        .help("The game time the spell is back: what to type in chat")
+                                        .accessibilityLabel("Back at \(back.joined(separator: " and "))")
+                                }
+                            }
                             Spacer(minLength: 2)
                             spellButton(enemy, slot: 0, now: now)
                             spellButton(enemy, slot: 1, now: now)
@@ -191,9 +205,9 @@ struct SpellTimersPanel: View {
                     }
                     // In the window there is room for a button; over the game the shortcut does it, so the tile never grows.
                     if !isHUD, !CooldownTracker.shared.tracked(enemies: enemies, now: now).isEmpty {
-                        Button("Copy Timers for Chat") { CooldownTracker.shared.copyChatLine() }
+                        Button("Copy Timers") { CooldownTracker.shared.copyChatLine() }
                             .controlSize(.small)
-                            .help("Copies the spells that are down and the game time each is back, to paste into team chat")
+                            .help("Copies the spells that are down and the game time each is back, to paste into Discord or another app. League's own chat doesn't take text copied outside the game.")
                     }
                 }
                 // What the last copy did, for a moment, on top of the rows (so nothing moves).
@@ -212,15 +226,9 @@ struct SpellTimersPanel: View {
         }
     }
 
-    /// How to time a spell, and how the timers get to team chat with the settings as they are.
+    /// How to time a spell, and how the time gets to the team: typed, since League's chat can't be pasted into.
     private var hint: String {
-        if settings.autoCopySpellTimers {
-            return "Click a spell when you see it cast. Timers are copied for you: paste them into team chat."
-        }
-        if settings.spellTimerHotkey {
-            return "Click a spell when you see it cast. \(settings.binding(.copyTimers).label) copies the timers for team chat."
-        }
-        return "Click a spell when you see it cast"
+        "Click a spell when you see it cast. The time under the name is when it's back: type that in chat."
     }
 
     private func spellButton(_ enemy: LivePlayer, slot: Int, now: Double) -> some View {
@@ -233,7 +241,7 @@ struct SpellTimersPanel: View {
         return Button {
             if let spell {
                 let marked = tracker.toggle(player: enemy, slot: slot, spell: spell, now: monitor.estimatedGameTime())
-                // With Copy timers as you mark them on, the clipboard now has the line for team chat. Taking a mark
+                // With Copy timers as you mark them on, the clipboard now has the line to paste elsewhere. Taking a mark
                 // back only shortens a line that is still there: it never replaces something copied since.
                 if marked { tracker.playerChangedTimers() } else { tracker.refreshClipboard() }
             }

@@ -113,8 +113,17 @@ final class CooldownTracker {
         return result.sorted { $0.readyAt < $1.readyAt }
     }
 
-    /// A line for team chat with the game time each spell is back: "Yasuo Flash 12:35, Zed Ignite 14:02".
-    /// nil when no marked spell is down.
+    /// The game time each of an enemy's marked spells is back, in the order of their two spells: "12:35". League's
+    /// in-game chat takes no text copied outside the game, so this is what the player reads off the tile and types.
+    func backAt(player: LivePlayer, now: Double) -> [String] {
+        (0..<2).compactMap { slot in
+            guard let ready = readyAt[Key(player: player.id, slot: slot)], ready > now else { return nil }
+            return Self.clock(ready)
+        }
+    }
+
+    /// A line with the game time each spell is back: "Yasuo Flash 12:35, Zed Ignite 14:02", to paste into Discord or
+    /// another app (not League's own chat, which ignores the clipboard). nil when no marked spell is down.
     static func chatLine(_ tracked: [Tracked]) -> String? {
         guard !tracked.isEmpty else { return nil }
         return tracked.map { "\($0.champion) \($0.spell) \(clock($0.readyAt))" }.joined(separator: ", ")
@@ -161,7 +170,7 @@ final class CooldownTracker {
     }
 
     /// The player marked a spell: with Copy timers as you mark them on, the clipboard now holds the line, ready to
-    /// paste into team chat. (A mark taken back goes through `refreshClipboard`: it only ever shortens a line that is
+    /// paste outside the game. (A mark taken back goes through `refreshClipboard`: it only ever shortens a line that is
     /// still on the clipboard.)
     func playerChangedTimers() {
         guard AppSettings.shared.autoCopySpellTimers, let context = liveContext else { return }
