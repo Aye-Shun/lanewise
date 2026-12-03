@@ -63,10 +63,12 @@ final class MetaStore {
         "data.skills.{order[],pick_rate}",
         "data.skill_masteries.{ids[],pick_rate}",
         "data.weak_counters[].{champion_id,champion_name,my_win_rate,counter_win_rate,play}",
+        "data.strong_counters[].{champion_id,champion_name,my_win_rate,counter_win_rate,play}",
         "data.summary.positions[].counters[].{champion_id,champion_name,play,win}",
-        "data.synergies.adc[].{champion_id,synergy_champion_id,synergy_champion_name,win_rate,play,score_rank}",
-        "data.synergies.support[].{champion_id,synergy_champion_id,synergy_champion_name,win_rate,play,score_rank}",
-    ]
+    ] + ["top", "jungle", "mid", "adc", "support"].map {
+        // The champion's own role isn't among them; asking for it is answered with a note, not an error.
+        "data.synergies.\($0)[].{champion_id,synergy_champion_id,synergy_champion_name,win_rate,play,score_rank}"
+    }
 
     private static let laneMetaFields = MetaPosition.allCases.map {
         "data.positions.\($0.rawValue)[].{champion,play,win,win_rate,pick_rate,ban_rate,role_rate,tier,rank,rank_prev_patch,is_rip,kda}"

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 /// Renders screens with demo data to PNG files without showing any window, for checking the
@@ -117,7 +118,7 @@ enum SnapshotRunner {
                 }
                 return
             }
-            if scene == "overlays" || scene == "plan" {
+            if scene == "overlays" || scene == "plan" || scene == "overlays-item" {
                 // Show a couple of spells mid-cooldown in the render (Game Plan then has its Copy Timers button).
                 let now = monitor.estimatedGameTime()
                 for (index, slot) in [(1, 0), (3, 1)] where index < enemies.count {
@@ -159,6 +160,11 @@ enum SnapshotRunner {
                 urls += [meta.runes?.primaryPageId, meta.runes?.secondaryPageId].compactMap { $0 }.compactMap { DataDragon.shared.runeIcon($0) }
                 urls += meta.hardestMatchups.compactMap { DataDragon.shared.championIcon($0.championId) }
                 urls += (meta.synergies?.support ?? []).compactMap { DataDragon.shared.championIcon($0.synergyChampionId) }
+            }
+            if scene == "overlays-item" {
+                // The note the HUD's header shows when the lane opponent finishes an item (Infinity Edge here).
+                ItemAlerts.shared.showForPreview(champion: laneOpponent, item: 3031)
+                urls += [DataDragon.shared.itemIcon(3031)].compactMap { $0 }
             }
             OverlayManager.shared.updateVisibility()
             await withTaskGroup(of: Void.self) { group in
@@ -283,12 +289,36 @@ enum SnapshotRunner {
             case "pool": navigation.selection = .pool
             case "champions", "champions-search", "champions-aram":
                 navigation.selection = .champions
-                size.height = 1240
-            case "tft":
+                // The ranked page is the long one: it ends with who the champion beats and its partners.
+                size.height = scene == "champions" ? 1700 : 1240
+            case "tft", "tft-search", "tft-units", "tft-items":
                 navigation.selection = .tft
                 let tft = TFTStore.shared
                 await tft.ensure()
                 var tftURLs: [URL?] = []
+                // The other lists open on the unit the first comp is built around, and on its first item.
+                let carry: TFTUnit? = tft.decks?.value?.first?.final.unitsByImportance.first
+                if scene == "tft-search", let carry {
+                    navigation.tftQuery = tft.statics.championName(carry.key)
+                } else if scene == "tft-units" {
+                    navigation.tftTab = .units
+                    tftURLs += tft.statics.units.map { tft.statics.championIcon($0.id) }
+                    if let carry {
+                        navigation.selectedTFTUnit = carry.key
+                        await tft.ensureBuilds(unit: carry.key)
+                        let builds = tft.unitBuilds[carry.key]?.value
+                        for build in builds?.builds ?? [] { tftURLs += build.items.map { tft.statics.itemIcon($0) } }
+                        tftURLs += (builds?.items ?? []).map { tft.statics.itemIcon($0.item) }
+                    }
+                } else if scene == "tft-items" {
+                    navigation.tftTab = .items
+                    tftURLs += (tft.recipes?.value?.catalog ?? []).map { tft.statics.itemIcon($0.id) }
+                    if let item = carry?.items.first {
+                        navigation.selectedTFTItem = item
+                        await tft.ensureHolders(item: item)
+                        tftURLs += (tft.itemHolders[item]?.value ?? []).map { tft.statics.championIcon($0.unit) }
+                    }
+                }
                 for deck in tft.decks?.value ?? [] {
                     for unit in deck.final.units {
                         tftURLs.append(tft.statics.championIcon(unit.key))
@@ -308,7 +338,7 @@ enum SnapshotRunner {
                 await withTaskGroup(of: Void.self) { group in
                     for url in tftWarm { group.addTask { _ = await ImageCache.shared.image(for: url) } }
                 }
-                size.height = 1620
+                size.height = scene == "tft-units" || scene == "tft-items" ? 1500 : 1620
             case "lookup-lobby":
                 // The champ select chat, pasted: the sample team of five, and one Riot ID nobody has.
                 navigation.selection = .lookup
@@ -359,7 +389,7 @@ enum SnapshotRunner {
             case "settings-general":
                 view = AnyView(GeneralSettings().frame(width: 520))
                 size = CGSize(width: 520, height: 2030)
-            case "overlays", "overlays-aram", "loading", "loading-aram":
+            case "overlays", "overlays-item", "overlays-aram", "loading", "loading-aram":
                 // (The preview shows everything a held Tab would, so this only makes it explicit.)
                 if scene == "overlays-aram" { OverlayManager.shared.debugTabOverride = true }
                 view = AnyView(OverlayGallery())
@@ -469,6 +499,80 @@ extension SnapshotRunner.Delegate {
         let fallbackOK: Bool = statics.championName("DA_MissFortune19") == "Miss Fortune" && TFTStatic().championIcon("DA_Viego19") == nil
         check("TFT names and icons", namesOK && urlsOK && fallbackOK,
               "\(statics.champions.count) champions (one keyed by a path, one unreadable entry skipped), icon \(icon); an id Riot's file lacks reads \(statics.championName("DA_MissFortune19"))")
+
+        // The Items list: every kind in its order and by name within it, with what a built item is made from.
+        let catalog: [String] = recipes.catalog.map(\.name)
+        let crown: [String] = recipes.entry("DA_TacticiansCrown")?.parts ?? []
+        let fromSword: [String] = recipes.made(from: sword).map(\.name)
+        let catalogOK: Bool = catalog == ["B.F. Sword", "Recurve Bow", "Spatula", "Deathblade", "Giant Slayer", "Red Buff", "Tactician's Crown", "Radiant Deathblade"]
+            && recipes.entry("DA_GiantSlayer")?.parts == [sword, bow] && crown == ["DA_Component_Spatula", "DA_Component_Spatula"]
+            && recipes.entry("DA_DeathbladeRadiant")?.category == .radiant && fromSword == ["Deathblade", "Giant Slayer"]
+        check("TFT item list", catalogOK, "\(catalog.count) items by kind then name; Giant Slayer is \(recipes.entry("DA_GiantSlayer")?.parts.count ?? 0) components, a B.F. Sword makes \(fromSword)")
+
+        // Descriptions are the game's tooltips: icon tokens and the "?" the game fills in as it is played come out,
+        // a sentence that really is a question stays.
+        let stat: String = TFTRecipes.plain("%i:scaleAD% +10% Attack Damage")
+        let blade: String = TFTRecipes.plain("Gain 15% additional Attack Damage from all sources.?")
+        let hats: String = TFTRecipes.plain("The holder dons a Hat on each takedown.<br><br>Current Hats: ?")
+        let gold: String = TFTRecipes.plain("Attacks have a chance to drop 1 gold.<br><br>Gold generated this game: ? %i:gold<br><br><i>Unique</i>")
+        let beast: String = TFTRecipes.plain("Gain XP equal to 20% of your Player Health (?? XP).")
+        let pan: String = TFTRecipes.plain("...why else would it be here?")
+        let tooltipOK: Bool = stat == "+10% Attack Damage" && blade == "Gain 15% additional Attack Damage from all sources."
+            && hats == "The holder dons a Hat on each takedown." && gold == "Attacks have a chance to drop 1 gold.\n\nUnique"
+            && beast == "Gain XP equal to 20% of your Player Health." && pan == "...why else would it be here?"
+        check("TFT item text", tooltipOK, "a component reads \"\(stat)\"; counters the game keeps are left out; a real question stays: \"\(pan)\"")
+
+        // A unit's builds: most played first whatever order they came in, a share of the unit's games each, and the
+        // single items counted once per build.
+        guard let builds = try? TFTStore.parseUnitBuilds(Data(Fixtures.tftUnitBuilds.utf8)) else {
+            check("TFT unit builds", false, "did not decode")
+            return
+        }
+        let played: [Int] = builds.builds.map(\.games)
+        let top: TFTUnitBuilds.Build? = builds.builds.first
+        let held: [String] = builds.items.map { "\($0.item.replacingOccurrences(of: "DA_", with: "")) \($0.games)" }
+        let rageblade: Double = builds.items.first?.avgPlacement ?? 0
+        let buildsOK: Bool = builds.games == 1000 && played == [400, 100, 50] && top?.items.last == "DA_LastWhisper" && top?.share == 0.4 && top?.avgPlacement == 3.9
+        let heldOK: Bool = held == ["GuinsoosRageblade 550", "InfinityEdge 550", "LastWhisper 400", "Deathblade 100"] && abs(rageblade - 2195.0 / 550.0) < 0.0001
+            && builds.items.first?.share == 0.55
+        let bare = try? TFTStore.parseUnitBuilds(Data("[]".utf8))
+        let none = try? TFTStore.parseUnitBuilds(Data(#"{"data": []}"#.utf8))
+        let broken = try? TFTStore.parseUnitBuilds(Data(#"{"error": "no"}"#.utf8))
+        let emptyOK: Bool = bare?.isEmpty == true && none?.isEmpty == true && none?.games == 0 && broken == nil
+        check("TFT unit builds", buildsOK && heldOK && emptyOK,
+              "\(builds.builds.count) of 6 rows kept, most played first: \(played) of \(builds.games) games; items held: \(held); a unit OP.GG has nothing on reads as an empty list")
+
+        let holders: [TFTItemHolder] = (try? TFTStore.parseHolders(Data(Fixtures.tftItemHolders.utf8))) ?? []
+        let holding: [String] = holders.map { "\($0.unit.replacingOccurrences(of: "DA_", with: "")) \($0.games)" }
+        let wrapped: [TFTItemHolder] = (try? TFTStore.parseHolders(Data(#"{"data": [{"characterId": "DA_Jinx19", "totalCount": 3}]}"#.utf8))) ?? []
+        check("TFT item holders", holding == ["Jinx19 912", "Vayne19 530"] && holders.first?.avgPlacement == 4.18 && wrapped.count == 1,
+              "\(holders.count) of 5 rows kept, most games first: \(holding); the list reads bare or wrapped")
+
+        // The search field: every word typed has to be in the comp's name, its units or its active traits; what
+        // matches keeps OP.GG's order.
+        func found(_ query: String) -> [String] { TFTSearch.decks(decks, query: query, statics: statics).map(\.id) }
+        let byUnit: [String] = found("viego")
+        let shared: [String] = found(" Braum ")
+        let twoWords: [String] = found("JHIN, jazz")
+        let inactive: [String] = found("mosher")
+        let searchOK: Bool = byUnit == ["deck-s"] && shared == ["deck-op", "deck-s"] && twoWords == ["deck-op"] && inactive.isEmpty
+            && found("").count == 2 && found("slayer").count == 1 && found("jhin viego").isEmpty
+        let keysOK: Bool = TFTSearch.key("B.F. Sword") == "bf sword" && TFTSearch.key("Kai'Sa") == "kaisa" && TFTSearch.terms("  K/DA,  Ahri ") == ["kda", "ahri"]
+            && TFTSearch.matches("Zz'Rot Portal", ["zzrot"]) && !TFTSearch.matches("Red Buff", ["blue"])
+        check("TFT search", searchOK && keysOK,
+              "viego: \(byUnit); Braum: \(shared); two words: \(twoWords); a trait that isn't active finds \(inactive.count); punctuation and case don't matter: \(keysOK)")
+
+        // The Units list: cheapest first, then by name; a unit without a cost isn't one; two forms of one champion
+        // are told apart.
+        var forms = TFTStatic()
+        forms.champions = ["DA_AkaliKDA19": .init(name: "Akali", cost: 5), "DA_Akali_TrueDamage19": .init(name: "Akali", cost: 5),
+                           "DA_Annie19": .init(name: "Annie", cost: 2), "DA_Dummy19": .init(name: "Target Dummy")]
+        let listed: [String] = forms.units.map { "\($0.name) \($0.cost)" }
+        let own: [String] = statics.units.map(\.name)
+        let half = TFTStore.statics(champions: Data(Fixtures.tftChampions.utf8), items: nil, traits: nil, patch: "16.23.1")
+        let completeOK: Bool = statics.isComplete && !half.isComplete && half.filled(from: statics).isComplete && half.filled(from: statics).champions.count == 2
+        check("TFT units", listed == ["Annie 2", "Akali KDA 5", "Akali True Damage 5"] && own == ["Braum", "Viego"] && completeOK,
+              "\(listed); the sample set: \(own); names and icons that came without the items and traits are filled in by the next load: \(completeOK)")
     }
 
     /// Diagnostic: the LP graph's line, worked back from a rank with each game's LP change.
@@ -493,6 +597,44 @@ extension SnapshotRunner.Delegate {
         let soloOK: Bool = ids == [7, 3, 2, 1] && after == [1520, 1541, 1523, 1543] && solo.start == 1498 && solo.net == 45 && solo.isAbsolute
         check("LP graph", soloOK && began.title == "Gold II" && began.lp == 98,
               "Gold I 43 LP now, four ranked games back: \(after) on the ladder, from \(began.title) \(began.lp) LP, net \(solo.net)")
+        // The game whose LP never arrived sits between games 7 and 3: counted there, not drawn through.
+        let gaps: [Int] = solo.points.map(\.missingBefore)
+        // The match history knows of more: one before everything shown (changes nothing), one between games 3 and 2,
+        // one already in the log, a Flex game, a remake, and two after the newest game.
+        func played(_ id: Int, hoursAgo: Double, queue: Int = 420, minutes: Int = 30) -> HistoryGame {
+            let me = HistoryPlayer(id: 1, puuid: nil, name: nil, championId: 103, teamId: 100, win: true, kills: 0, deaths: 0, assists: 0,
+                                   cs: 0, gold: 0, damage: 0, vision: 0, level: 1, items: [], spells: [], keystone: nil, secondaryStyle: nil)
+            return HistoryGame(gameId: id, createdAt: now.addingTimeInterval(-hoursAgo * 3600 - Double(minutes) * 60), durationSeconds: minutes * 60,
+                               queueId: queue, mapId: 11, gameMode: "CLASSIC", me: me, endedInRemake: false)
+        }
+        let history: [HistoryGame] = [
+            played(90, hoursAgo: 9), played(91, hoursAgo: 2.5), played(2, hoursAgo: 2), played(92, hoursAgo: 2.2, queue: 440),
+            played(93, hoursAgo: 1.5, minutes: 3), played(94, hoursAgo: 0.5), played(95, hoursAgo: 0.2),
+        ]
+        let dates: [Date] = LPHistory.unrecorded(history: history, recorded: games, queue: LPHistory.soloQueue)
+        let withHistory = LPHistory(games: games, queue: LPHistory.soloQueue, current: goldOne, unrecorded: dates)
+        let historyGaps: [Int] = withHistory.points.map(\.missingBefore)
+        let gapsOK: Bool = gaps == [0, 1, 0, 0] && solo.missingAfter == 0 && solo.missing == 1
+            && dates.count == 4 && historyGaps == [0, 1, 1, 0] && withHistory.missingAfter == 2 && withHistory.missing == 4
+            && withHistory.points.map(\.after) == after
+        check("LP graph gaps", gapsOK,
+              "a game with no LP counts before the game after it: \(gaps); with \(dates.count) more from the match history: \(historyGaps) and "
+              + "\(withHistory.missingAfter) after the newest (\(withHistory.missing) in all); the points themselves don't move")
+        let noteOK: Bool = LPGraphSection.missingNote(solo).contains("1 ranked game here has") && LPGraphSection.missingNote(withHistory).contains("2 of them came after")
+        check("LP graph gap note", noteOK, LPGraphSection.missingNote(withHistory))
+        // Two accounts on one Mac: a game belongs to the account it was recorded for; one saved before the log kept
+        // the account, or looked at while League is closed, counts for whoever asks.
+        var mine = game(20, hoursAgo: 1, lp: 15)
+        mine.puuid = "account-a"
+        let unlabelled = game(21, hoursAgo: 2, lp: 15)
+        let accountsOK: Bool = mine.belongs(to: "account-a") && !mine.belongs(to: "account-b") && mine.belongs(to: nil)
+            && unlabelled.belongs(to: "account-b")
+        let kept: Bool = (try? JSONDecoder().decode(SessionStore.Game.self, from: JSONEncoder().encode(mine)))?.puuid == "account-a"
+        let old = #"{"id":1,"endedAt":0,"championId":103,"queueId":420,"win":true,"remake":false,"lpDelta":20,"kills":1,"deaths":2,"assists":3,"cs":4,"durationSec":5}"#
+        let reads: Bool = (try? JSONDecoder().decode(SessionStore.Game.self, from: Data(old.utf8)))?.puuid == nil
+            && (try? JSONDecoder().decode(SessionStore.Game.self, from: Data(old.utf8)))?.lpDelta == 20
+        check("LP graph per account", accountsOK && kept && reads,
+              "a game recorded for one account isn't another's; the account is saved with the game: \(kept); a game saved by an earlier version still reads: \(reads)")
         // No rank to start from: the running total from zero. Flex is its own ladder.
         let unranked = LPHistory(games: games, queue: LPHistory.soloQueue, current: nil)
         let totals: [Int] = unranked.points.map(\.after)
@@ -526,6 +668,23 @@ extension SnapshotRunner.Delegate {
         let edgesOK: Bool = once == ["A B#NA1", "C#EUW"] && many == LobbyPaste.limit && LobbyPaste.riotIDs(from: "no ids here").isEmpty
             && !LobbyPaste.isLobby("Hide on bush#KR1") && LobbyPaste.riotIDs(from: "Name#TOOLONGTAG").isEmpty
         check("lobby paste edges", edgesOK, "a name pasted twice counts once (\(once)), \(many) of 14 kept, one Riot ID is not a lobby")
+        // The Paste Lobby button: the clipboard as it is, every line of it.
+        let whole: LobbyPaste.Clipboard = LobbyPaste.clipboard(chat)
+        let single: LobbyPaste.Clipboard = LobbyPaste.clipboard("  Hide on bush #KR1\n")
+        let prose: LobbyPaste.Clipboard = LobbyPaste.clipboard("gl hf everyone")
+        let blank: LobbyPaste.Clipboard = LobbyPaste.clipboard(" \n")
+        let nothing: LobbyPaste.Clipboard = LobbyPaste.clipboard(nil)
+        let kinds: Bool = whole == .lobby(expected) && single == .player("Hide on bush#KR1") && prose == .noRiotIDs && blank == .empty && nothing == .empty
+        let notes: Bool = whole.note == nil && single.note == nil && prose.note != nil && nothing.note != nil
+        check("paste lobby", kinds && notes,
+              "the copied chat is a lobby of \(expected.count), one Riot ID is a player, text without one and an empty clipboard say why nobody was looked up: \(kinds && notes)")
+        // One line of the chat typed or pasted into the field is that player, and a clock in front of a name isn't part of it.
+        let oneLine: [String] = LobbyPaste.riotIDs(from: "Noxian Axe #TOP1 joined the lobby")
+        let stamped: [String] = LobbyPaste.riotIDs(from: "[12:01] Noxian Axe #TOP1 joined the lobby\n[12:02 PM] Moonlit Fox #NA1 joined the lobby\n12:03:44 Insec Pending#LEE")
+        let digits: [String] = LobbyPaste.riotIDs(from: "100 Thieves Fan#NA1, 12Monkeys#EUW")
+        check("lobby paste, one line and timestamps", oneLine == ["Noxian Axe#TOP1"] && stamped == ["Noxian Axe#TOP1", "Moonlit Fox#NA1", "Insec Pending#LEE"]
+                && digits == ["100 Thieves Fan#NA1", "12Monkeys#EUW"],
+              "one chat line: \(oneLine); with clocks in front: \(stamped); names that start with digits keep them: \(digits)")
 
         // Pinning: newest first, whatever the capitals, and the oldest goes when there are too many.
         var pins: [String] = []
@@ -534,6 +693,82 @@ extension SnapshotRunner.Delegate {
         let unpinned: [String] = PlayerLookupStore.toggled("player5#na1", in: pins)
         check("lookup favourites", capped && unpinned.count == pins.count - 1 && !unpinned.contains("Player5#NA1"),
               "\(pins.count) pins kept of \(PlayerLookupStore.maxFavorites + 2), newest first; unpinning ignores capitals")
+    }
+
+    /// Diagnostic: shortcuts as they are kept, shown and checked before one is taken.
+    @MainActor
+    static func hotkeyBindingTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        // Unchanged, every shortcut is the ⌃⇧ letter it has always been.
+        let defaults: [String] = HotkeyAction.allCases.map { $0.defaultBinding.label }
+        let expectedDefaults: [String] = ["⌃⇧O", "⌃⇧M", "⌃⇧B", "⌃⇧D", "⌃⇧N", "⌃⇧C"]
+        let carbon: Bool = HotkeyAction.allCases.allSatisfy { $0.defaultBinding.carbonModifiers == UInt32(controlKey | shiftKey) }
+        let distinct: Bool = Set(HotkeyAction.allCases.map(\.defaultBinding)).count == HotkeyAction.allCases.count
+        check("shortcut defaults", defaults == expectedDefaults && carbon && distinct,
+              "\(defaults.joined(separator: " ")), all ⌃⇧ for Carbon: \(carbon), no two alike: \(distinct)")
+
+        // What can be a shortcut: something with ⌃, ⌥ or ⌘, since the keys are taken away from the game.
+        let optionF5 = HotkeyBinding(keyCode: kVK_F5, option: true)
+        let shiftC = HotkeyBinding(keyCode: kVK_ANSI_C, shift: true)
+        let bare = HotkeyBinding(keyCode: kVK_ANSI_C)
+        let all = HotkeyBinding(keyCode: kVK_ANSI_K, control: true, option: true, shift: true, command: true)
+        let usable: Bool = optionF5.isUsable && all.isUsable && !shiftC.isUsable && !bare.isUsable
+        let labels: Bool = optionF5.label == "⌥F5" && all.label == "⌃⌥⇧⌘K" && all.keys == ["⌃", "⌥", "⇧", "⌘", "K"]
+        let allCarbon: Bool = all.carbonModifiers == UInt32(controlKey | optionKey | shiftKey | cmdKey)
+        let menu: Bool = HotkeyAction.overlay.defaultBinding.keyboardShortcut != nil && optionF5.keyboardShortcut == nil
+        check("shortcut keys", usable && labels && allCarbon && menu,
+              "\(optionF5.label) and \(all.label) can be shortcuts, \(shiftC.label) and a bare \(bare.label) can't: \(usable); "
+              + "labels \(labels), Carbon modifiers \(allCarbon), a menu shows only single characters: \(menu)")
+
+        // Two actions can't have the same keys.
+        var changed: [HotkeyAction: HotkeyBinding] = [.dragon: optionF5]
+        func current(_ action: HotkeyAction) -> HotkeyBinding { changed[action] ?? action.defaultBinding }
+        let copyKeys = HotkeyAction.copyTimers.defaultBinding
+        let taken: HotkeyAction? = HotkeyBindings.conflict(copyKeys, for: .baron, current: current)
+        let own: HotkeyAction? = HotkeyBindings.conflict(copyKeys, for: .copyTimers, current: current)
+        let moved: HotkeyAction? = HotkeyBindings.conflict(optionF5, for: .baron, current: current)
+        // The keys Dragon gave up are free again.
+        let freed: HotkeyAction? = HotkeyBindings.conflict(HotkeyAction.dragon.defaultBinding, for: .baron, current: current)
+        changed = [:]
+        check("shortcut conflicts", taken == .copyTimers && own == nil && moved == .dragon && freed == nil,
+              "\(copyKeys.label) for Baron is taken by \(taken?.rawValue ?? "nothing"), for itself by \(own?.rawValue ?? "nothing"); "
+              + "\(optionF5.label) by \(moved?.rawValue ?? "nothing"); the keys Dragon gave up by \(freed?.rawValue ?? "nothing")")
+
+        // Kept as JSON; what can't be read, or names an action this version doesn't have, is no change.
+        let stored: [String: HotkeyBinding] = [HotkeyAction.dragon.rawValue: optionF5, "retired": all]
+        let back: [String: HotkeyBinding] = HotkeyBindings.decode(HotkeyBindings.encode(stored))
+        let garbage: [String: HotkeyBinding] = HotkeyBindings.decode(Data("not json".utf8))
+        let none: [String: HotkeyBinding] = HotkeyBindings.decode(nil)
+        check("shortcuts kept", back == [HotkeyAction.dragon.rawValue: optionF5] && garbage.isEmpty && none.isEmpty,
+              "\(back.count) of \(stored.count) read back (an unknown action dropped), \(garbage.count) from unreadable data, \(none.count) from none")
+    }
+
+    /// Diagnostic: which of the lane opponent's items are worth a note, and that each is noted once.
+    @MainActor
+    static func itemAlertTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+        func item(_ total: Int, from: [Int]) -> ItemInfo {
+            ItemInfo(id: 1, name: "x", total: total, base: 0, from: from, tags: [], onSummonersRift: true)
+        }
+        // A completed item, a component, boots, and a basic item that costs a lot but is built from nothing.
+        let finished: Bool = ItemAlerts.isFinished(item(3400, from: [1038, 1018]))
+        let component: Bool = ItemAlerts.isFinished(item(1300, from: [1036]))
+        let boots: Bool = ItemAlerts.isFinished(item(1100, from: [1001]))
+        let basic: Bool = ItemAlerts.isFinished(item(2000, from: []))
+        let missing: Bool = ItemAlerts.isFinished(nil)
+        check("items worth a note", finished && !component && !boots && !basic && !missing,
+              "a 3400 gold item built from parts: \(finished); a 1300 gold part: \(component); boots: \(boots); "
+              + "a basic item: \(basic); an item Data Dragon doesn't know: \(missing)")
+
+        func new(_ previous: [Int], _ current: [Int]) -> [Int] {
+            ItemAlerts.finished(previous: previous, current: current) { $0 >= 3000 }
+        }
+        let first: [Int] = new([1055], [1055, 3031])
+        let second: [Int] = new([3031], [3031, 1038, 3031])
+        let same: [Int] = new([3031, 3036], [3036, 3031])
+        let sold: [Int] = new([3031, 3036], [3036])
+        check("items noted once", first == [3031] && second == [3031] && same.isEmpty && sold.isEmpty,
+              "a first item: \(first); a second copy of it: \(second); the same items in another order: \(same); one sold: \(sold)")
     }
 
     /// Diagnostic: an overlay window is above a full-screen game (over the shield of a captured display) and can join
@@ -659,6 +894,50 @@ extension SnapshotRunner.Delegate {
         let aloneOK: Bool = keptTheirs && tookItBack && cleared && leftAlone
         check("spell timers leave your clipboard alone", aloneOK,
               "your own copy survived the poll: \(keptTheirs); marked again: \(again); every spell back: \(cleared ? "line taken off" : held()); your copy after the game kept: \(leftAlone)")
+
+        // Taking a mark back shortens a line that is still on the clipboard, and never touches your own copy.
+        let undo = CooldownTracker()
+        undo.pasteboard = board
+        let markedFirst: Bool = undo.toggle(player: enemies[0], slot: 0, spell: firstSpell, now: 100)
+        undo.syncClipboard(enemies: enemies, now: 100, userAction: true)
+        undo.toggle(player: enemies[1], slot: 0, spell: secondSpell, now: 100)
+        undo.syncClipboard(enemies: enemies, now: 100, userAction: true)
+        let clearedSecond: Bool = !undo.toggle(player: enemies[1], slot: 0, spell: secondSpell, now: 110)
+        undo.syncClipboard(enemies: enemies, now: 110, userAction: false)
+        let shortened: String = held()
+        undo.toggle(player: enemies[1], slot: 0, spell: secondSpell, now: 120)
+        undo.syncClipboard(enemies: enemies, now: 120, userAction: true)
+        board.clearContents()
+        board.setString("copied since", forType: .string)
+        undo.toggle(player: enemies[1], slot: 0, spell: secondSpell, now: 130)
+        undo.syncClipboard(enemies: enemies, now: 130, userAction: false)
+        let untouched: Bool = held() == "copied since"
+        check("a mark taken back", markedFirst && clearedSecond && !shortened.contains(", ") && shortened != "nothing" && untouched,
+              "with the line still on the clipboard it becomes: \(shortened); after you copied something else it stays: \(held())")
+
+        // A preview in the middle of a game borrows the tracker: the game's timers are back when it ends, and a
+        // preview's own marks never reach the next one.
+        let borrowed = CooldownTracker()
+        borrowed.pasteboard = board
+        borrowed.resetIfNewGame(77)
+        borrowed.toggle(player: enemies[0], slot: 0, spell: firstSpell, now: 100)
+        borrowed.setAside()
+        borrowed.resetIfNewGame(1)
+        let cleanPreview: Bool = borrowed.readyAt.isEmpty
+        borrowed.toggle(player: enemies[1], slot: 0, spell: secondSpell, now: 10)
+        borrowed.endPreview()
+        let restored: Bool = borrowed.readyAt.count == 1 && borrowed.remaining(player: enemies[0], slot: 0, now: 110) != nil
+        borrowed.resetIfNewGame(77)
+        let stillThere: Bool = borrowed.readyAt.count == 1
+        let lone = CooldownTracker()
+        lone.pasteboard = board
+        lone.resetIfNewGame(1)
+        lone.toggle(player: enemies[0], slot: 0, spell: firstSpell, now: 10)
+        lone.endPreview()
+        lone.resetIfNewGame(1)
+        check("spell timers and previews", cleanPreview && restored && stillThere && lone.readyAt.isEmpty,
+              "a preview during a game starts clean: \(cleanPreview); the game's timer is back after it: \(restored && stillThere); "
+              + "a preview's mark is gone in the next preview: \(lone.readyAt.isEmpty)")
     }
 
     /// Diagnostic: the skill to level next, from an order of OP.GG's shape (15 levels) and the points the game reports.
@@ -695,6 +974,24 @@ extension SnapshotRunner.Delegate {
         let aphelios = advice(0, 0, 0, 0, level: 5, champion: "Aphelios")
         let quiet: Bool = past == nil && done == nil && unreported == nil && aphelios == nil
         check("skill order stays quiet", quiet, "at 16: \(text(past)), at 18: \(text(done)), no levels: \(text(unreported)), Aphelios: \(text(aphelios))")
+        // A skill point from an elixir at level 9 (ten points spent at nine): from then on there is one more point
+        // than levels. At 10 a point is waiting again, and it can't be the R the order has for level 11.
+        func bonus(_ q: Int, _ w: Int, _ e: Int, _ r: Int, level: Int, surplus: Int) -> SkillOrder.Advice? {
+            SkillOrder.advice(order: order, levels: ["Q": q, "W": w, "E": e, "R": r], championLevel: level, championId: "Ahri", bonusPoints: surplus)
+        }
+        let seen: Int = SkillOrder.surplus(levels: ["Q": 5, "W": 3, "E": 1, "R": 1], championLevel: 9, championId: "Ahri")
+        let none: Int = SkillOrder.surplus(levels: ["Q": 5, "W": 2, "E": 1, "R": 1], championLevel: 9, championId: "Ahri")
+        let eliseNone: Int = SkillOrder.surplus(levels: ["Q": 3, "W": 1, "E": 1, "R": 2], championLevel: 6, championId: "Elise")
+        let unnoticed = bonus(5, 3, 1, 1, level: 10, surplus: 0)
+        let waitingAtTen = bonus(5, 3, 1, 1, level: 10, surplus: seen)
+        let spentAtTen = bonus(5, 4, 1, 1, level: 10, surplus: seen)
+        let bonusOK: Bool = seen == 1 && none == 0 && eliseNone == 0 && unnoticed?.now.isEmpty == true
+            && waitingAtTen?.now == ["W"] && spentAtTen?.next == "R" && spentAtTen?.nextLevel == 11
+        check("skill order with a bonus point", bonusOK,
+              "ten points at level 9 is \(seen) extra (nine is \(none)); at 10 without knowing: \(text(unnoticed)); knowing: \(text(waitingAtTen)); once spent: \(text(spentAtTen))")
+        let rules: Bool = SkillOrder.allowed("R", rank: 1, level: 6) && !SkillOrder.allowed("R", rank: 2, level: 10) && SkillOrder.allowed("R", rank: 2, level: 11)
+            && SkillOrder.allowed("Q", rank: 3, level: 5) && !SkillOrder.allowed("Q", rank: 3, level: 4) && !SkillOrder.allowed("Q", rank: 6, level: 18)
+        check("skill ranks by level", rules, "R at 6, 11 and 16; another skill's third rank from level 5; no sixth rank: \(rules)")
     }
 
     /// Diagnostic: the Champions screen's list, from the lane meta fixture (mid: Ahri 1st, Yasuo 11th from 6th, Zed 15th
@@ -1006,6 +1303,24 @@ extension SnapshotRunner.Delegate {
             check("late items", false, "did not decode")
         }
 
+        // The champion page's "Best against" and "Best partners": the champions it beats, best first, and its
+        // partners in the four other roles, each role's best first. Its own role isn't in the answer.
+        if let data = try? OPGGClient.payload(text: Fixtures.analysisPartners),
+           let analysis = try? snake.decode(OPResponse.self, from: data).data {
+            let meta = ChampionMeta(analysis)
+            let beaten: [Int] = meta.strongAgainst.compactMap(\.championId)
+            let roles = meta.synergies?.byRole ?? []
+            let roleNames: [String] = roles.map(\.role.rawValue)
+            let jungle: [Int] = roles.first { $0.role == .jungle }?.partners.compactMap(\.synergyChampionId) ?? []
+            let beatenRight = beaten == [54, 901, 81] && meta.strongAgainst.first?.play == 511
+            let rolesRight = roleNames == ["top", "jungle", "adc", "support"] && jungle == [59, 950, 62]
+            check("best against and partners", beatenRight && rolesRight && meta.totalGames == 321_285 && meta.hardestMatchups.isEmpty,
+                  "beats \(meta.strongAgainst.map { "\($0.championName ?? "?") \(Format.percent($0.myWinRate))" }.joined(separator: ", ")); "
+                    + "partners in \(roleNames.joined(separator: ", ")), jungle best first \(jungle); \(meta.totalGames ?? 0) games in all")
+        } else {
+            check("best against and partners", false, "did not decode")
+        }
+
         // Build tiers: which group of ranks each rank reads, and what is tried when that has too few games.
         func ranked(_ tier: String) -> RankInfo { RankInfo(tier: tier, division: "I", leaguePoints: 0, wins: 0, losses: 0) }
         let tiers = ["IRON", "GOLD", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER", "NONE"]
@@ -1113,6 +1428,8 @@ extension SnapshotRunner.Delegate {
         let registered = held == expected && hotkeys.inGameHotkeyCount == 0
         check("in-game hotkeys", registered,
               "\(held) of \(expected) registered during a game, \(hotkeys.inGameHotkeyCount) after it" + (registered ? "" : " (another app may hold ⌃⇧B/C/D/N)"))
+        hotkeyBindingTest()
+        itemAlertTest()
 
         // Settings: the migration to version 4 adds the Objectives tile and leaves Augments off.
         let version = UserDefaults.standard.integer(forKey: "settingsVersion")

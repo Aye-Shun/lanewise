@@ -104,6 +104,26 @@ final class AppUpdater {
 
     private(set) var state: State = .idle
     private(set) var lastChecked: Date? = UserDefaults.standard.object(forKey: "updateLastChecked") as? Date
+    /// The check that is running, so a second request waits for its answer.
+    @ObservationIgnored private var checkTask: Task<State, Never>?
+    /// After an automatic check that failed: not again before this (kept only while Lanewise runs).
+    @ObservationIgnored private var retryAfter: Date?
+    /// How long an automatic check that failed waits before the next one.
+    static let retryInterval: TimeInterval = 3600
+    /// What the relaunch passes when the new version didn't open and the old one was put back.
+    static let rolledBackFlag = "--update-rolled-back"
+
+    private init() {
+        if CommandLine.arguments.contains(Self.rolledBackFlag) {
+            state = .failed("The new version didn't open on this Mac, so Lanewise put this one back. Nothing was lost. You can try again, or download it from its page.")
+        }
+    }
+
+    /// A game is on (a preview isn't one): not the moment to check, announce or reopen.
+    static var inGame: Bool {
+        let monitor = GameMonitor.shared
+        return monitor.status != .demo && monitor.phase.isInGame
+    }
 
     /// "1.3.0", or "dev" for a copy that isn't an app bundle (`swift run`).
     static var currentVersion: String {
@@ -170,9 +190,20 @@ final class AppUpdater {
         return try update(from: data, current: current)
     }
 
-    /// Asks GitHub whether there is a newer Lanewise.
-    func check() async {
-        guard !isBusy else { return }
+    /// Asks GitHub whether there is a newer Lanewise, and returns how that ended. A check that is already running is
+    /// waited for, so whoever asked second gets its answer too.
+    @discardableResult
+    func check() async -> State {
+        if let running = checkTask { return await running.value }
+        guard !isBusy else { return state }
+        let task = Task { await self.runCheck() }
+        checkTask = task
+        let outcome = await task.value
+        checkTask = nil
+        return outcome
+    }
+
+    private func runCheck() async -> State {
         state = .checking
         do {
             if let update = try await Self.fetchLatest(current: Self.currentVersion) {
@@ -185,22 +216,30 @@ final class AppUpdater {
         } catch {
             state = .failed(error.localizedDescription)
         }
+        return state
     }
 
-    /// The automatic check: once a day at most, never during a game, and only for an installed app. It stays quiet
-    /// when it fails; the next one is a day later or when you ask.
+    /// Whether the automatic check should run: a day after the last one that got an answer, and an hour after one
+    /// that didn't (a network that wasn't up yet at login shouldn't cost a whole day).
+    static func isDue(now: Date, lastChecked: Date?, retryAfter: Date?) -> Bool {
+        if let retryAfter, now < retryAfter { return false }
+        if let lastChecked, now.timeIntervalSince(lastChecked) < checkInterval { return false }
+        return true
+    }
+
+    /// The automatic check: once a day at most, never during a game or champ select, and only for an installed app.
+    /// It stays quiet when it fails and tries again in an hour.
     func checkIfDue() async {
         guard AppSettings.shared.checksForUpdates, Bundle.main.bundleURL.pathExtension == "app", !isBusy, update == nil else { return }
         let monitor = GameMonitor.shared
         guard monitor.status != .demo, !monitor.phase.isInGame, monitor.phase != .champSelect else { return }
-        if let lastChecked, Date().timeIntervalSince(lastChecked) < Self.checkInterval { return }
-        await check()
-        if case .available(let update) = state { announce(update) }
-        if case .failed = state {
-            state = .idle
-            // Not again until tomorrow: a network that blocks GitHub shouldn't be asked on every phase change.
-            lastChecked = Date()
-            UserDefaults.standard.set(lastChecked, forKey: "updateLastChecked")
+        guard Self.isDue(now: Date(), lastChecked: lastChecked, retryAfter: retryAfter) else { return }
+        let outcome = await check()
+        if case .available(let update) = outcome { announce(update) }
+        if case .failed = outcome {
+            retryAfter = Date().addingTimeInterval(Self.retryInterval)
+            // Quiet: nobody asked. (Unless the menu's check joined this one and has the failure to show.)
+            if case .failed = state { state = .idle }
         }
     }
 
@@ -260,33 +299,74 @@ final class AppUpdater {
             state = .installing(update)
             _ = try await AppUpdateInstaller.install(zip: zip, replacing: target, workDirectory: folder,
                                                      bundleID: Bundle.main.bundleIdentifier, newerThan: Self.currentVersion)
-            Self.relaunch(target, cleanup: folder)
         } catch {
-            if let work { try? FileManager.default.removeItem(at: work) }
+            // The folder holds the old copy while the new one is put in place, so it is only cleared when an app is
+            // where it belongs. (If it isn't, the error says where the old copy is.)
+            if let work, FileManager.default.fileExists(atPath: target.path) { try? FileManager.default.removeItem(at: work) }
             state = .failed("The update wasn't installed: \(error.localizedDescription)")
+            return
+        }
+        // The new version is in place. Quit, and let a small script reopen it once this copy is gone.
+        do {
+            try Self.startRelaunch(target, cleanup: work)
+            NSApp.terminate(nil)
+        } catch {
+            await reopenDirectly(target, version: update.version)
         }
     }
 
-    /// Reopens the app once this process has quit, then removes the folder the update was unpacked in (the old copy
-    /// is in it).
-    static func relaunch(_ app: URL, cleanup: URL) {
-        let script = "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.2; done; /usr/bin/open \"$2\"; [ -n \"$3\" ] && /bin/rm -rf \"$3\""
+    /// What runs once this copy has quit: it opens the new version and then removes the folder the update was unpacked
+    /// in (the old copy is in it). If the new version can't be opened, the old copy is put back and opened instead,
+    /// told to say so. `$1` is this process, `$2` the app, `$3` the folder, `$4` the tool that opens an app.
+    static let relaunchScript = """
+    while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done
+    if "$4" "$2"; then
+      if [ -n "$3" ]; then /bin/rm -rf "$3"; fi
+    elif [ -n "$3" ] && [ -d "$3/previous.app" ]; then
+      if /bin/mv "$2" "$3/failed.app"; then
+        if /bin/mv "$3/previous.app" "$2"; then
+          /bin/rm -rf "$3"
+          "$4" "$2" --args \(rolledBackFlag)
+        else
+          /bin/mv "$3/failed.app" "$2"
+        fi
+      fi
+    fi
+    """
+
+    /// Starts the script that reopens `app` once the process `pid` is gone.
+    @discardableResult
+    static func startRelaunch(_ app: URL, cleanup: URL?, pid: Int32 = ProcessInfo.processInfo.processIdentifier,
+                              opener: String = "/usr/bin/open") throws -> Process {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", script, "sh", String(ProcessInfo.processInfo.processIdentifier), app.path, cleanup.path]
-        try? process.run()
-        NSApp.terminate(nil)
+        process.arguments = ["-c", relaunchScript, "sh", String(pid), app.path, cleanup?.path ?? "", opener]
+        try process.run()
+        return process
+    }
+
+    /// The reopening script couldn't be started: open the new version from here and then quit. If even that fails the
+    /// new version is still installed, and says so.
+    private func reopenDirectly(_ app: URL, version: String) async {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        do {
+            _ = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
+            NSApp.terminate(nil)
+        } catch {
+            state = .failed("Lanewise \(version) is installed, but it couldn't reopen itself. Quit Lanewise and open it again.")
+        }
     }
 
     // MARK: - The menu's flow
 
     /// Check for Updates… in the menus: checks, then says what it found and offers the update in a dialog.
     func checkInteractively() async {
-        if update == nil { await check() }
+        let outcome: State = update == nil ? await check() : state
         // From the menu bar there may be no window in front.
         NSApp.activate()
         let alert = NSAlert()
-        switch state {
+        switch outcome {
         case .available(let update):
             alert.messageText = "Lanewise \(update.version) is available"
             var text = "You have \(Self.currentVersion)."
@@ -295,25 +375,27 @@ final class AppUpdater {
                 alert.informativeText = text + "\n\n" + blocker
                 alert.addButton(withTitle: "Open Download Page")
                 alert.addButton(withTitle: "Later")
-                if alert.runModal() == .alertFirstButtonReturn, let page = update.page { NSWorkspace.shared.open(page) }
-            } else if GameMonitor.shared.phase.isInGame {
+                if await Self.present(alert) == .alertFirstButtonReturn, let page = update.page { NSWorkspace.shared.open(page) }
+            } else if Self.inGame {
                 alert.informativeText = text + "\n\nYou're in a game. Update after it: Lanewise has to reopen."
                 alert.addButton(withTitle: "OK")
-                alert.runModal()
+                _ = await Self.present(alert)
             } else {
                 alert.informativeText = text + "\n\nLanewise downloads it, replaces this copy and reopens."
                 alert.addButton(withTitle: "Update and Reopen")
                 alert.addButton(withTitle: "Later")
-                if alert.runModal() == .alertFirstButtonReturn {
+                if await Self.present(alert) == .alertFirstButtonReturn {
                     await install()
-                    if case .failed(let message) = state { Self.say("Couldn't update Lanewise", message) }
+                    if case .failed(let message) = state { await Self.say("Couldn't update Lanewise", message) }
                 }
             }
         case .upToDate:
-            Self.say("Lanewise is up to date", "\(Self.currentVersion) is the latest version.")
+            await Self.say("Lanewise is up to date", "\(Self.currentVersion) is the latest version.")
         case .failed(let message):
-            Self.say("Couldn't check for updates", message)
-        case .idle, .checking, .downloading, .installing:
+            await Self.say("Couldn't check for updates", message)
+        case .downloading, .installing:
+            await Self.say("Lanewise is updating", "The new version is being downloaded and put in place. Lanewise reopens when it is done.")
+        case .idle, .checking:
             break
         }
     }
@@ -326,12 +408,25 @@ final class AppUpdater {
         }
     }
 
-    private static func say(_ title: String, _ text: String) {
+    private static func say(_ title: String, _ text: String) async {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
         alert.addButton(withTitle: "OK")
-        alert.runModal()
+        _ = await present(alert)
+    }
+
+    /// Shows a dialog and waits for its answer. The dialog is run by the run loop itself, not from inside this task:
+    /// a modal dialog opened inside a main-actor task holds up every other main-actor task until it is closed (the
+    /// poll that follows the game among them), because the main queue isn't served again from inside one of its own
+    /// jobs.
+    private static func present(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        await withCheckedContinuation { continuation in
+            RunLoop.main.perform(inModes: [.common]) {
+                let response = MainActor.assumeIsolated { alert.runModal() }
+                continuation.resume(returning: response)
+            }
+        }
     }
 }
 
@@ -344,7 +439,10 @@ enum AppUpdateInstaller {
         case wrongApp(String)
         case notNewer(found: String, current: String)
         case signature(String)
+        case needsNewerMacOS(String)
         case replace(String)
+        /// The new copy couldn't be put in place and the old one couldn't be moved back: where the old one is.
+        case stranded(String)
 
         var errorDescription: String? {
             switch self {
@@ -353,7 +451,9 @@ enum AppUpdateInstaller {
             case .wrongApp(let detail): "The download isn't Lanewise (\(detail))."
             case .notNewer(let found, let current): "The download is version \(found), which isn't newer than \(current)."
             case .signature(let detail): "The downloaded app failed its integrity check. \(detail)"
+            case .needsNewerMacOS(let minimum): "The new version needs macOS \(minimum) or later. Update macOS first; this copy keeps working."
             case .replace(let detail): "The new version couldn't be put in place. \(detail)"
+            case .stranded(let path): "The new version couldn't be put in place, and the copy you had couldn't be moved back. It is at \(path): drag it to your Applications folder."
             }
         }
     }
@@ -361,7 +461,8 @@ enum AppUpdateInstaller {
     /// Unpacks `zip` into `workDirectory`, checks the app inside (the same bundle id, a later version, an intact
     /// signature) and puts it where `target` is. The old copy is moved into `workDirectory`, and moved back if the new
     /// one can't take its place. Returns the version now installed.
-    static func install(zip: URL, replacing target: URL, workDirectory: URL, bundleID: String?, newerThan current: String) async throws -> String {
+    static func install(zip: URL, replacing target: URL, workDirectory: URL, bundleID: String?, newerThan current: String,
+                        macOS: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) async throws -> String {
         let files = FileManager.default
         let unpacked = workDirectory.appendingPathComponent("unpacked", isDirectory: true)
         try files.createDirectory(at: unpacked, withIntermediateDirectories: true)
@@ -376,6 +477,9 @@ enum AppUpdateInstaller {
               let identifier = info["CFBundleIdentifier"] as? String else { throw InstallError.wrongApp("it has no version") }
         if let bundleID, identifier != bundleID { throw InstallError.wrongApp(identifier) }
         guard AppVersion.isNewer(version, than: current) else { throw InstallError.notNewer(found: version, current: current) }
+        // A version this Mac can't run would take the place of one it can.
+        let minimum = info["LSMinimumSystemVersion"] as? String
+        guard runs(on: macOS, minimum: minimum) else { throw InstallError.needsNewerMacOS(minimum ?? "") }
         let signature = try await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
         guard signature.status == 0 else { throw InstallError.signature(signature.output) }
         // Lanewise downloaded it itself, so there is normally no quarantine mark; make sure of it.
@@ -391,10 +495,26 @@ enum AppUpdateInstaller {
         do {
             try files.moveItem(at: app, to: target)
         } catch {
-            try? files.moveItem(at: old, to: target)
+            // Put the old copy back; part of the new one may be in its way.
+            try? files.removeItem(at: target)
+            do {
+                try files.moveItem(at: old, to: target)
+            } catch {
+                throw InstallError.stranded(old.path)
+            }
             throw InstallError.replace(error.localizedDescription)
         }
         return version
+    }
+
+    /// Whether an app that asks for macOS `minimum` ("14.0") or later runs on `system`. No minimum runs anywhere.
+    static func runs(on system: OperatingSystemVersion, minimum: String?) -> Bool {
+        let wanted = AppVersion.parts(minimum ?? "")
+        let have = [system.majorVersion, system.minorVersion, system.patchVersion]
+        for index in 0..<min(wanted.count, have.count) where wanted[index] != have[index] {
+            return have[index] > wanted[index]
+        }
+        return true
     }
 
     /// Runs a system tool and waits for it without blocking the app. The tools used here say very little.

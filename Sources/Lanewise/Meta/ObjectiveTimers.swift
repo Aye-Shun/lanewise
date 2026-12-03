@@ -4,6 +4,8 @@ import Foundation
 struct ObjectiveTimer: Identifiable, Hashable {
     enum Kind: Hashable {
         case dragon, elder, baron
+        /// The Baron pit before Baron: each of these spawns once.
+        case voidgrubs, herald
         case inhibitor(structure: String, blueSide: Bool)
     }
 
@@ -48,15 +50,36 @@ enum ObjectiveTimers {
         static let baronRespawn = 360.0
         /// A destroyed inhibitor is back after 5 minutes, unchanged since 4.20 (wiki: Inhibitor, 26.21).
         static let inhibitorRespawn = 300.0
+        /// Void Grubs spawn once, at 8:00, and are gone by 14:45 (wiki: Voidgrub camp, checked 2026-12-03 for patch
+        /// 26.23; the last change to its timings was 25.09, which moved the spawn from 6:00 and ended the respawn).
+        static let voidgrubsSpawn = 480.0
+        /// The Rift Herald spawns once, at 15:00, and leaves at 19:45 for Baron (wiki: Rift Herald, checked 2026-12-03
+        /// for patch 26.23; 25.09 moved the spawn from 16:00). Atakhan was removed in 26.01, so it has no row.
+        static let heraldSpawn = 900.0
+        static let heraldDespawn = 1185.0
         /// A kill you marked within this many seconds of one the feed announced is the same kill.
         static let sameKillWindow = 30.0
     }
 
-    /// The Dragon (or Elder) row, the Baron row, then every destroyed inhibitor that's still down, soonest first.
-    /// Summoner's Rift only.
+    /// The Dragon (or Elder) row, the Baron pit's row before Baron (Void Grubs, then the Rift Herald), the Baron row,
+    /// then every destroyed inhibitor that's still down, soonest first. Summoner's Rift only.
     static func compute(_ entries: [LiveEventLog.Entry], now: Double, mode: GameMode) -> [ObjectiveTimer] {
         guard mode.isRift else { return [] }
-        return [dragon(entries), baron(entries)] + inhibitors(entries, now: now)
+        return [dragon(entries)] + baronPit(entries, now: now) + [baron(entries)] + inhibitors(entries, now: now)
+    }
+
+    /// At most one row: Void Grubs until they spawn, then the Rift Herald until it is taken or leaves. Each spawns
+    /// once. The feed announces the Herald's kill (HeraldKill). Whether it announces the grubs' isn't confirmed, so
+    /// their row only counts down to the spawn and goes at 8:00 rather than claim they are still up.
+    private static func baronPit(_ entries: [Entry], now: Double) -> [ObjectiveTimer] {
+        if now < Times.voidgrubsSpawn {
+            return [ObjectiveTimer(kind: .voidgrubs, readyAt: Times.voidgrubsSpawn, reason: .firstSpawn)]
+        }
+        let taken = entries.contains { $0.kind == .herald && $0.source == .live }
+        if !taken, now < Times.heraldDespawn {
+            return [ObjectiveTimer(kind: .herald, readyAt: Times.heraldSpawn, reason: .firstSpawn)]
+        }
+        return []
     }
 
     /// What a click on a row, or its hotkey, does.
@@ -76,7 +99,8 @@ enum ObjectiveTimers {
         case .dragon: kind = .dragon
         case .elder: kind = .elder
         case .baron: kind = .baron
-        case .inhibitor: return nil
+        // These spawn once and the feed says when the Herald dies: there is nothing to mark.
+        case .voidgrubs, .herald, .inhibitor: return nil
         }
         switch timer.reason {
         case .manual(let id): return .unmark(id)

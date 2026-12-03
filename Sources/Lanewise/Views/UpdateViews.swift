@@ -28,6 +28,9 @@ struct UpdateRow: View {
 
     private var current: String { AppUpdater.currentVersion }
 
+    /// A real game, not a preview of one.
+    private var inGame: Bool { monitor.status != .demo && monitor.phase.isInGame }
+
     private func title(_ state: AppUpdater.State) -> String {
         switch state {
         case .idle, .failed: current == "dev" ? "Lanewise, built from source" : "Lanewise \(current)"
@@ -49,7 +52,7 @@ struct UpdateRow: View {
             return "Lanewise reopens in a moment."
         case .available:
             if let blocker { return blocker }
-            if monitor.phase.isInGame { return "You're in a game. Update after it: Lanewise has to reopen." }
+            if inGame { return "You're in a game. Update after it: Lanewise has to reopen." }
             return "You have \(current). Lanewise downloads it, replaces this copy and reopens."
         case .failed(let message):
             return message
@@ -73,7 +76,7 @@ struct UpdateRow: View {
             } else {
                 Button("Update and Reopen") { Task { await updater.install() } }
                     .buttonStyle(.borderedProminent)
-                    .disabled(monitor.phase.isInGame)
+                    .disabled(inGame)
             }
         }
     }

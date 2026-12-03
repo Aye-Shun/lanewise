@@ -30,13 +30,33 @@ final class CooldownTracker {
         withdrawFromClipboard()
     }
 
-    func toggle(player: LivePlayer, slot: Int, spell: SummonerSpellInfo, now: Double) {
+    /// Marks a spell as just cast, or takes the mark back when it is still counting down. Returns whether it is
+    /// marked now.
+    @discardableResult
+    func toggle(player: LivePlayer, slot: Int, spell: SummonerSpellInfo, now: Double) -> Bool {
         let key = Key(player: player.id, slot: slot)
         if let ready = readyAt[key], ready > now {
             readyAt[key] = nil
-        } else {
-            readyAt[key] = now + Self.cooldown(spell, for: player)
+            return false
         }
+        readyAt[key] = now + Self.cooldown(spell, for: player)
+        return true
+    }
+
+    /// The real game's timers, kept while a preview borrows the tracker.
+    @ObservationIgnored private var held: (gameId: Int?, readyAt: [Key: Double])?
+
+    /// A preview is about to use the tracker in the middle of a real game: its timers are kept to put back.
+    func setAside() {
+        held = (gameId, readyAt)
+    }
+
+    /// The preview ended: its marks go, and the timers of a game that was set aside come back.
+    func endPreview() {
+        withdrawFromClipboard()
+        gameId = held?.gameId
+        readyAt = held?.readyAt ?? [:]
+        held = nil
     }
 
     func remaining(player: LivePlayer, slot: Int, now: Double) -> Double? {
@@ -120,9 +140,10 @@ final class CooldownTracker {
         ownChangeCount = nil
     }
 
-    /// Keeps the clipboard in step with the timers. `userAction` is the player marking or clearing a spell: the line
-    /// is written whatever the clipboard holds. Otherwise (the in-game poll) only a line that is still Lanewise's is
-    /// updated, so a spell that came back drops off, and something the player copied since is never replaced.
+    /// Keeps the clipboard in step with the timers. `userAction` is the player marking a spell: the line is written
+    /// whatever the clipboard holds. Otherwise (the in-game poll, or a mark taken back) only a line that is still
+    /// Lanewise's is updated, so a spell that came back drops off, and something the player copied since is never
+    /// replaced.
     func syncClipboard(enemies: [LivePlayer], now: Double, userAction: Bool) {
         guard userAction || clipboardIsOurs else { return }
         guard let line = Self.chatLine(tracked(enemies: enemies, now: now)) else {
@@ -139,14 +160,16 @@ final class CooldownTracker {
         return (live.allPlayers.filter { $0.isBlueSide != me.isBlueSide }, monitor.estimatedGameTime())
     }
 
-    /// The player marked or cleared a spell: with Copy timers as you mark them on, the clipboard now holds the line,
-    /// ready to paste into team chat.
+    /// The player marked a spell: with Copy timers as you mark them on, the clipboard now holds the line, ready to
+    /// paste into team chat. (A mark taken back goes through `refreshClipboard`: it only ever shortens a line that is
+    /// still on the clipboard.)
     func playerChangedTimers() {
         guard AppSettings.shared.autoCopySpellTimers, let context = liveContext else { return }
         syncClipboard(enemies: context.enemies, now: context.now, userAction: true)
     }
 
-    /// The in-game poll: a spell that came back drops off the line, while the line is still on the clipboard.
+    /// The in-game poll, or a mark taken back: a spell that is no longer down drops off the line, while the line is
+    /// still on the clipboard.
     func refreshClipboard() {
         guard AppSettings.shared.autoCopySpellTimers, clipboardIsOurs, let context = liveContext else { return }
         syncClipboard(enemies: context.enemies, now: context.now, userAction: false)

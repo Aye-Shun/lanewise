@@ -2,8 +2,9 @@ import Foundation
 import Observation
 
 /// Loads what the TFT Comps screen shows, when that screen opens and not before: OP.GG's meta comps and item
-/// recipes, and Riot's names and icons for them. All of it is public and the same for everyone; nothing about the
-/// player or a game is sent, and no TFT game is ever read.
+/// recipes, and Riot's names and icons for them; then, for a unit or an item that is opened, OP.GG's item statistics
+/// for it (the unit's or item's id is all that request carries). All of it is public and the same for everyone;
+/// nothing about the player or a game is sent, and no TFT game is ever read.
 @Observable @MainActor
 final class TFTStore {
     static let shared = TFTStore()
@@ -13,54 +14,141 @@ final class TFTStore {
     private(set) var statics = TFTStatic()
     /// Games behind OP.GG's statistics.
     private(set) var sampleGames: Int?
+    /// The item builds of the units that have been opened, by unit key.
+    private(set) var unitBuilds: [String: MetaLoad<TFTUnitBuilds>] = [:]
+    /// The units that hold the items that have been opened, by item id.
+    private(set) var itemHolders: [String: MetaLoad<[TFTItemHolder]>] = [:]
+    /// A load of the comps, recipes and names is under way.
+    private(set) var isLoading = false
 
     @ObservationIgnored private var loadedAt: Date?
     @ObservationIgnored private var failedAt: Date?
-    @ObservationIgnored private var loading = false
+    @ObservationIgnored private var detailLoadedAt: [String: Date] = [:]
+    @ObservationIgnored private var detailTasks: [String: Task<Void, Never>] = [:]
     private static let maxAge: TimeInterval = 6 * 3600
-    private static let retryAfter: TimeInterval = 120
+    static let retryAfter: TimeInterval = 120
 
-    /// Loads everything, or refreshes it when it is six hours old. A failed load is tried again after two minutes.
-    func ensure() async {
-        guard !loading else { return }
-        if let loadedAt, Date().timeIntervalSince(loadedAt) < Self.maxAge, decks?.value != nil { return }
-        if let failedAt, Date().timeIntervalSince(failedAt) < Self.retryAfter { return }
-        loading = true
-        defer { loading = false }
+    /// The comps, the recipes and every name and icon are here. Until then the screen keeps trying.
+    var isComplete: Bool { decks?.value != nil && recipes?.value != nil && statics.isComplete }
+
+    /// Loads what is missing, and refreshes everything when it is six hours old. After a load that left something
+    /// out, the next one waits two minutes unless it is forced (the Try Again button).
+    func ensure(force: Bool = false) async {
+        guard !isLoading else { return }
+        let fresh: Bool = loadedAt.map { Date().timeIntervalSince($0) < Self.maxAge } ?? false
+        if !force {
+            if fresh, isComplete { return }
+            if let failedAt, Date().timeIntervalSince(failedAt) < Self.retryAfter { return }
+        }
+        isLoading = true
+        defer { isLoading = false }
         if decks?.value == nil { decks = .loading }
         if recipes?.value == nil { recipes = .loading }
+        var cancelled = false
 
         // The patch number comes with the League data.
         await DataDragon.shared.load()
         let patch = DataDragon.shared.version
-        if statics.patch != patch || statics.isEmpty {
+        if statics.patch != patch || !statics.isComplete {
             let loaded = await Self.loadStatics(patch: patch)
-            if !loaded.isEmpty { statics = loaded }
+            if statics.patch == patch {
+                // Keep what was here and take what was missing (one of the three files can fail on its own).
+                statics = statics.filled(from: loaded)
+            } else if !loaded.isEmpty {
+                statics = loaded
+            }
         }
 
-        do {
-            let data = try await OPGGClient.shared.call(tool: "tft_list_meta_decks", arguments: [:])
-            let parsed = try Self.parseDecks(data)
-            decks = .loaded(parsed.decks)
-            sampleGames = parsed.games
-            loadedAt = Date()
-            failedAt = nil
-        } catch is CancellationError {
-            if decks?.value == nil { decks = nil }
-        } catch {
-            // Comps that loaded earlier stay up.
-            if decks?.value == nil { decks = .failed(error.localizedDescription) }
-            failedAt = Date()
+        if !fresh || decks?.value == nil {
+            do {
+                let data = try await OPGGClient.shared.call(tool: "tft_list_meta_decks", arguments: [:])
+                let parsed = try Self.parseDecks(data)
+                decks = .loaded(parsed.decks)
+                sampleGames = parsed.games
+                loadedAt = Date()
+            } catch is CancellationError {
+                cancelled = true
+                if decks?.value == nil { decks = nil }
+            } catch {
+                // Comps that loaded earlier stay up.
+                if decks?.value == nil { decks = .failed(error.localizedDescription) }
+            }
         }
 
-        do {
-            let data = try await OPGGClient.shared.call(tool: "tft_list_item_combinations", arguments: ["lang": "en_US"])
-            recipes = .loaded(try Self.parseRecipes(data))
-        } catch is CancellationError {
-            if recipes?.value == nil { recipes = nil }
-        } catch {
-            if recipes?.value == nil { recipes = .failed(error.localizedDescription) }
+        if !fresh || recipes?.value == nil {
+            do {
+                let data = try await OPGGClient.shared.call(tool: "tft_list_item_combinations", arguments: ["lang": "en_US"])
+                recipes = .loaded(try Self.parseRecipes(data))
+            } catch is CancellationError {
+                cancelled = true
+                if recipes?.value == nil { recipes = nil }
+            } catch {
+                if recipes?.value == nil { recipes = .failed(error.localizedDescription) }
+            }
         }
+        // A load that was cut short (the screen was left) isn't a failure to wait out.
+        if !cancelled { failedAt = isComplete ? nil : Date() }
+    }
+
+    // MARK: - A unit's builds, an item's holders
+
+    /// The item builds of one unit, asked for when its page opens. Kept for six hours; a failed load is tried again
+    /// the next time it is asked for.
+    func ensureBuilds(unit: String) async {
+        let key = "unit:" + unit
+        if unitBuilds[unit]?.value != nil, isFresh(key) { return }
+        if let running = detailTasks[key] {
+            await running.value
+            return
+        }
+        if unitBuilds[unit]?.value == nil { unitBuilds[unit] = .loading }
+        // Its own task, so leaving the page doesn't cut the request short for the next visit.
+        let task = Task { [weak self] in
+            let result: MetaLoad<TFTUnitBuilds>
+            do {
+                let data = try await OPGGClient.shared.call(tool: "tft_get_champion_item_build", arguments: ["champion_id": .string(unit)])
+                result = .loaded(try TFTStore.parseUnitBuilds(data))
+            } catch {
+                result = .failed(error.localizedDescription)
+            }
+            guard let self else { return }
+            // Builds that loaded earlier stay up when a refresh fails.
+            if result.value != nil || self.unitBuilds[unit]?.value == nil { self.unitBuilds[unit] = result }
+            if result.value != nil { self.detailLoadedAt[key] = Date() }
+            self.detailTasks[key] = nil
+        }
+        detailTasks[key] = task
+        await task.value
+    }
+
+    /// The units that hold one item, asked for when its page opens.
+    func ensureHolders(item: String) async {
+        let key = "item:" + item
+        if itemHolders[item]?.value != nil, isFresh(key) { return }
+        if let running = detailTasks[key] {
+            await running.value
+            return
+        }
+        if itemHolders[item]?.value == nil { itemHolders[item] = .loading }
+        let task = Task { [weak self] in
+            let result: MetaLoad<[TFTItemHolder]>
+            do {
+                let data = try await OPGGClient.shared.call(tool: "tft_list_champions_for_item", arguments: ["item_id": .string(item)])
+                result = .loaded(try TFTStore.parseHolders(data))
+            } catch {
+                result = .failed(error.localizedDescription)
+            }
+            guard let self else { return }
+            if result.value != nil || self.itemHolders[item]?.value == nil { self.itemHolders[item] = result }
+            if result.value != nil { self.detailLoadedAt[key] = Date() }
+            self.detailTasks[key] = nil
+        }
+        detailTasks[key] = task
+        await task.value
+    }
+
+    private func isFresh(_ key: String) -> Bool {
+        detailLoadedAt[key].map { Date().timeIntervalSince($0) < Self.maxAge } ?? false
     }
 
     // MARK: - Parsing
@@ -77,6 +165,21 @@ final class TFTStore {
             return (first.avgPlacement ?? 9) < (second.avgPlacement ?? 9)
         }
         return (decks, response.metadata?.gameStatCounts)
+    }
+
+    /// A unit's builds. An answer with no rows is a unit OP.GG has nothing on, which reads as an empty list.
+    static func parseUnitBuilds(_ data: Data) throws -> TFTUnitBuilds {
+        guard let rows = try? JSONDecoder().decode(TFTRows<TFTBuildRow>.self, from: data).rows else {
+            throw OPGGClient.OPGGError.badResponse
+        }
+        return TFTUnitBuilds(rows: rows)
+    }
+
+    static func parseHolders(_ data: Data) throws -> [TFTItemHolder] {
+        guard let rows = try? JSONDecoder().decode(TFTRows<TFTHolderRow>.self, from: data).rows else {
+            throw OPGGClient.OPGGError.badResponse
+        }
+        return TFTItemHolder.list(rows)
     }
 
     static func parseRecipes(_ data: Data) throws -> TFTRecipes {

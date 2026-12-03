@@ -80,7 +80,8 @@ struct SkillOrderRows: View {
         let active = monitor.live?.activePlayer
         let advice = SkillOrder.advice(order: meta.skillOrder, levels: active?.abilityLevels,
                                        championLevel: active?.level ?? monitor.activeLivePlayer?.level,
-                                       championId: DataDragon.shared.champion(monitor.myChampionId)?.id)
+                                       championId: DataDragon.shared.champion(monitor.myChampionId)?.id,
+                                       bonusPoints: monitor.skillPointSurplus)
         if let advice {
             HStack(spacing: 4 * scale) {
                 if !advice.now.isEmpty {

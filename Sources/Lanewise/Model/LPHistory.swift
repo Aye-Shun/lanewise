@@ -3,6 +3,11 @@ import Foundation
 /// Your position on the ranked ladder game by game, worked back from your rank now with the LP change Lanewise
 /// recorded after each ranked game. Without a rank to start from it is the running total of those changes.
 /// The ladder counts 100 LP per division below Master and plain LP from there up (`ladderPoints`).
+///
+/// A ranked game with no LP change on record (Lanewise wasn't running, or the client hadn't updated the LP when the
+/// game was saved) can't be drawn, and it shifts everything older than it by whatever it won or lost. Those games are
+/// counted where they belong (`missingBefore`, `missingAfter`) so the graph can show the break instead of drawing
+/// through it.
 struct LPHistory: Equatable {
     struct Point: Equatable, Identifiable {
         /// The game's id.
@@ -13,6 +18,8 @@ struct LPHistory: Equatable {
         let delta: Int
         /// Ladder points once the game was over.
         let after: Int
+        /// Ranked games between the game shown before this one and this one that have no LP change on record.
+        var missingBefore = 0
     }
 
     static let soloQueue = 420
@@ -26,9 +33,12 @@ struct LPHistory: Equatable {
     let start: Int
     /// The points are real ladder positions (a rank is known); otherwise they are a running total from zero.
     let isAbsolute: Bool
+    /// Ranked games newer than the newest one shown that have no LP change on record.
+    let missingAfter: Int
 
     /// `games` in any order; only this queue's games that aren't remakes and have an LP change count.
-    init(games: [SessionStore.Game], queue: Int, current: RankInfo?, limit: Int = LPHistory.limit) {
+    /// `unrecorded` is when the ranked games this log never saw ended (from the match history, see `unrecorded`).
+    init(games: [SessionStore.Game], queue: Int, current: RankInfo?, limit: Int = LPHistory.limit, unrecorded: [Date] = []) {
         let ranked = games
             .filter { $0.queueId == queue && !$0.remake && $0.lpDelta != nil }
             .sorted { $0.endedAt > $1.endedAt }
@@ -43,9 +53,36 @@ struct LPHistory: Equatable {
             newestFirst.append(Point(id: game.id, endedAt: game.endedAt, win: game.win, delta: delta, after: after))
             after -= delta
         }
-        points = newestFirst.reversed()
+        var oldestFirst: [Point] = newestFirst.reversed()
         start = after
+
+        // The games with no LP change, each counted at the point that follows it. Older than the first point shown,
+        // they change nothing that is drawn.
+        var trailing = 0
+        if let first = oldestFirst.first {
+            let own: [Date] = games.filter { $0.queueId == queue && !$0.remake && $0.lpDelta == nil }.map(\.endedAt)
+            for date in own + unrecorded where date > first.endedAt {
+                if let index = oldestFirst.firstIndex(where: { $0.endedAt > date }) {
+                    oldestFirst[index].missingBefore += 1
+                } else {
+                    trailing += 1
+                }
+            }
+        }
+        points = oldestFirst
+        missingAfter = trailing
     }
+
+    /// When the ranked games of `queue` in the player's match history that the game log has no record of ended.
+    static func unrecorded(history: [HistoryGame], recorded: [SessionStore.Game], queue: Int) -> [Date] {
+        let known = Set(recorded.map(\.id))
+        return history
+            .filter { $0.queueId == queue && !$0.isRemake && !known.contains($0.gameId) }
+            .map { $0.createdAt.addingTimeInterval(Double($0.durationSeconds)) }
+    }
+
+    /// Ranked games in the stretch shown that have no LP change on record.
+    var missing: Int { points.reduce(missingAfter) { $0 + $1.missingBefore } }
 
     var isEmpty: Bool { points.isEmpty }
     /// Ladder points now (after the newest game).

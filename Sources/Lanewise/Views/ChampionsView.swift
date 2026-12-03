@@ -325,10 +325,18 @@ private struct ChampionPage: View {
         DetailPage {
             ChampionHeaderSection(ref: ref, entry: store.laneMetaEntry(ref.champion, ref.position),
                                   roles: TierList.roles(of: ref.champion, in: store.laneMeta), aram: aram, aramMeta: aram ? load?.value : nil)
+            // Each mode has sections of its own: "Added to League" and "In the shop" are about the build that was
+            // on the page when its button was clicked, and an answer that arrives late goes to that one.
             RunesSection(champion: ref.champion, load: load, mode: mode, inDraft: false)
+                .id(mode)
             SpellsAndSkillsSection(load: load)
             CommonBuildSection(load: load, mode: mode, shopTarget: ShopTarget(champion: ref.champion, position: position))
-            if !aram { HardestMatchupsSection(ref: ref, load: load) }
+                .id(mode)
+            if !aram {
+                MatchupsSection(kind: .hardest, ref: ref, load: load)
+                MatchupsSection(kind: .best, ref: ref, load: load)
+                BestPartnersSection(ref: ref, load: load)
+            }
         }
         // A different champion starts at the top of its page.
         .id(ref)
@@ -356,7 +364,8 @@ private struct ChampionHeaderSection: View {
     var body: some View {
         @Bindable var navigation = navigation
         let info = DataDragon.shared.champion(ref.champion)
-        let games: Int? = aram ? aramMeta?.sampleGames : entry?.play
+        // (The champion's ARAM games, not only the ones on its most common rune page.)
+        let games: Int? = aram ? (aramMeta?.totalGames ?? aramMeta?.sampleGames) : entry?.play
         InsetSection("Champion", trailing: games.map { "\(Format.grouped($0)) games this patch" },
                      footer: aram ? "ARAM numbers, runes and builds are OP.GG's for all ranks."
                                   : "Tier, win, pick and ban rates are OP.GG's for Emerald and above. Runes and builds follow Builds from in Settings.",
@@ -385,7 +394,7 @@ private struct ChampionHeaderSection: View {
                 // ARAM has no bans, and OP.GG gives its rates to a whole percent.
                 InfoStrip(cells: [
                     .init(value: AnyView(tierValue(aramMeta?.tier, rank: nil)), label: "Tier"),
-                    .init(value: AnyView(RatedPercent(value: aramMeta?.winRate, games: aramMeta?.sampleGames ?? 0, size: 17)), label: "Win rate"),
+                    .init(value: AnyView(RatedPercent(value: aramMeta?.winRate, games: aramMeta?.totalGames ?? aramMeta?.sampleGames ?? 0, size: 17)), label: "Win rate"),
                     .init(value: AnyView(Text(Format.percent(aramMeta?.pickRate)).font(.numeral(17))), label: "Pick rate"),
                     .init(value: AnyView(Text(Format.decimal(aramMeta?.averageKDA)).font(.numeral(17))), label: "KDA"),
                 ])
@@ -440,9 +449,15 @@ private struct ChampionHeaderSection: View {
 }
 
 /// The opponents this champion loses to most, each a click away from its own page.
-private struct HardestMatchupsSection: View {
+/// The lane opponents the champion does worst against, or best against: its own win rate in each matchup.
+private struct MatchupsSection: View {
+    enum Kind {
+        case hardest, best
+    }
+
     @Environment(Navigation.self) private var navigation
     @Environment(MetaStore.self) private var store
+    let kind: Kind
     let ref: ChampionRef
     let load: MetaLoad<ChampionMeta>?
 
@@ -450,13 +465,14 @@ private struct HardestMatchupsSection: View {
 
     var body: some View {
         let name = DataDragon.shared.champion(ref.champion)?.name ?? "This champion"
-        InsetSection("Hardest matchups", trailing: "\(name)'s win rate") {
+        InsetSection(kind == .hardest ? "Hardest matchups" : "Best against", trailing: "\(name)'s win rate") {
             switch load {
             case .loaded(let meta)?:
-                if meta.hardestMatchups.isEmpty {
+                let counters = kind == .hardest ? meta.hardestMatchups : meta.strongAgainst
+                if counters.isEmpty {
                     InsetRow { Text("Not enough matchup data yet.").font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel) }
                 }
-                ForEach(Array(meta.hardestMatchups.prefix(Self.shown).enumerated()), id: \.element) { index, counter in
+                ForEach(Array(counters.prefix(Self.shown).enumerated()), id: \.element) { index, counter in
                     if index > 0 { RowDivider(inset: 46) }
                     row(counter)
                 }
@@ -491,5 +507,71 @@ private struct HardestMatchupsSection: View {
             navigation.selectedChampion = ChampionRef(champion: champion, position: ref.position)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Who the champion wins most with, role by role: OP.GG's best partners for it in each of the other four roles.
+private struct BestPartnersSection: View {
+    @Environment(Navigation.self) private var navigation
+    @Environment(MetaStore.self) private var store
+    let ref: ChampionRef
+    let load: MetaLoad<ChampionMeta>?
+
+    var body: some View {
+        InsetSection("Best partners", trailing: "Win rate together",
+                     footer: "The teammates this champion wins most with in each role, from OP.GG. A small difference over a few thousand games is a nudge, not a rule.") {
+            switch load {
+            case .loaded(let meta)?:
+                let roles = meta.synergies?.byRole ?? []
+                if roles.isEmpty {
+                    InsetRow { Text("Not enough games together yet.").font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel) }
+                }
+                ForEach(Array(roles.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 { RowDivider(inset: 14) }
+                    InsetRow(minHeight: 46) {
+                        Text(entry.role.label)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Palette.secondaryLabel)
+                            .frame(width: 58, alignment: .leading)
+                        ForEach(entry.partners.prefix(3), id: \.self) { partner in
+                            chip(partner, role: entry.role)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+            case .failed(let message)?:
+                InsetRow { Text(message).font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel) }
+            default:
+                LoadingRow()
+            }
+        }
+    }
+
+    /// A partner: portrait, name and the win rate of the two together. A click opens the partner's page in that role.
+    private func chip(_ partner: OPSynergy, role: MetaPosition) -> some View {
+        let name = partner.synergyChampionName ?? DataDragon.shared.champion(partner.synergyChampionId)?.name ?? ""
+        let listed = partner.synergyChampionId.flatMap { store.laneMetaEntry($0, role) } != nil
+        return HStack(spacing: 6) {
+            Avatar(champion: partner.synergyChampionId, size: 26)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name).font(.system(size: 12)).lineLimit(1)
+                HStack(spacing: 4) {
+                    RatedPercent(value: partner.winRate, games: partner.play ?? 0, size: 11)
+                    if let play = partner.play {
+                        Text(Format.compact(play)).font(.system(size: 10)).monospacedDigit().foregroundStyle(Palette.secondaryLabel)
+                    }
+                }
+            }
+        }
+        .frame(minWidth: 118, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard listed, let champion = partner.synergyChampionId else { return }
+            navigation.showChampion(champion, position: role)
+        }
+        .help(listed ? "\(name) \(role.label.lowercased()): open its page" : name)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(role.label): \(name), \(Format.percent(partner.winRate)) together\(partner.play.map { " over \(Format.grouped($0)) games" } ?? "")")
+        .accessibilityAddTraits(listed ? .isButton : [])
     }
 }

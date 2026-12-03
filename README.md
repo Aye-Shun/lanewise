@@ -41,6 +41,7 @@ After that, Lanewise updates itself: when a newer version is out, Overview and *
 offer it, and *Update and Reopen* downloads it, checks it, puts it in place of the copy you have and reopens
 Lanewise with your settings as they were. *Lanewise → Check for Updates…* (also in the menu bar menu) looks
 right away. This works for the app in your Applications folder; a copy built from source is rebuilt instead.
+If the new version can't open on this Mac, the one you had is put back and Lanewise says so.
 
 ## Features
 
@@ -95,7 +96,7 @@ A narrow column on the left edge of the screen (press ⌃⇧M to drag it somewhe
 |---|---|
 | **Spell Timers** | One row per enemy with their two summoner spells. Click a spell when you see it cast and it greys out and counts down live. Accounts for Ionian Boots; click again to clear. As you mark them, the spells that are down and the game time each is back (`Yasuo Flash 12:35, Zed Ignite 14:02`) go on the clipboard, so telling your team is opening chat and pasting. |
 | **CS/min** | Your CS per minute and total CS, plus the share of lane minions you've collected if you play top, mid or bot. |
-| **Objectives** | When Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces (times only). Click a Dragon, Elder Dragon or Baron row once it says *Up*, or press ⌃⇧D or ⌃⇧N for Dragon or Baron, to mark a kill you saw; click or press again to take the mark back. An optional sound plays shortly before a respawn. |
+| **Objectives** | When Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces (times only). Before Baron, the same pit's row counts down to Void Grubs (8:00) and then the Rift Herald (15:00, until it is taken or leaves at 19:45). Click a Dragon, Elder Dragon or Baron row once it says *Up*, or press ⌃⇧D or ⌃⇧N for Dragon or Baron, to mark a kill you saw; click or press again to take the mark back. An optional sound plays shortly before a respawn. |
 | **ARAM Augments** *(off by default)* | ARAM Mayhem only: a reference list of the augments that perform well on your champion, from OP.GG. |
 | **Gold Diff** *(hold Tab)* | Item-gold lead over your lane opponent, the team difference, and a per-lane chart. |
 | **Next Item** *(hold Tab)* | The next item of the common build, adjusted to what you already own, with the gold you still need. Under it, the skill to level next (OP.GG's order for your champion against the points the game reports, *Level up* when a point is waiting) and the max order. |
@@ -103,6 +104,10 @@ A narrow column on the left edge of the screen (press ⌃⇧M to drag it somewhe
 Spell Timers, CS/min and Objectives stay up all game. Gold Diff and Next Item appear in a second tile underneath
 while Tab is held, or always if you turn on *Keep everything on screen*. The **×** on the HUD or the
 Lanes tile hides it until the next game.
+
+When your lane opponent finishes an item, the HUD's header shows their portrait and the item for 20 seconds
+(Summoner's Rift only). It is what the scoreboard already shows everyone, said once; turn it off in
+Settings → Overlay.
 
 These sections are made for Summoner's Rift. In ARAM, holding Tab shows Gold Diff and Next Item
 (and the augments list, if you turn it on); Arena gets only the Lanes tile. Teamfight Tactics games are
@@ -152,9 +157,9 @@ like, as a notification.
 | | |
 |---|---|
 | ![Match History](docs/screenshots/match-history.png) | **Match History.** The last-game summary with its grade, then your recent games with result, champion, queue, KDA, CS/min, spells, keystone and items. Filter by Ranked, Normal or ARAM, load older games, and select one to see both teams, its grade and its timeline. |
-| ![Player Lookup](docs/screenshots/player-lookup.png) | **Player Lookup.** Search any Riot ID for their rank, recent games, most-played champions and full game details. Paste the champ select chat (*Name #TAG joined the lobby*) to look up the whole lobby at once, and star a player to keep them in Favourites. Open it for anyone in your lobby from the Players screen. Without League running, pick a region and Lanewise asks OP.GG instead. |
-| ![Champions](docs/screenshots/champions.png) | **Champions** (⌘0). OP.GG's tier list for each role: tier, win, pick and ban rate, and how far each champion moved since last patch. Order it by any of them or search every role at once, with the biggest movers of the patch above the list. Select a champion for its runes (with *Apply to Client*), spells, skill order, common build (with *Add to Shop*) and hardest matchups, for ranked or for ARAM. It needs no game, and no League client except for *Apply to Client* and *Add to Shop*. |
-| ![TFT Comps](docs/screenshots/tft.png) | **TFT Comps.** OP.GG's meta comps for Teamfight Tactics: each comp's board with where every unit stands, the boards on the way there (around level 5 and level 7), the items for each carry and the order to give them, its traits, and the item recipe sheet. A reference for before and between games: Lanewise never reads a TFT game and gives no advice during one (see below). |
+| ![Player Lookup](docs/screenshots/player-lookup.png) | **Player Lookup.** Search any Riot ID for their rank, recent games, most-played champions and full game details. Copy the champ select chat (*Name #TAG joined the lobby*) and click *Paste Lobby* to look up the whole lobby at once, and star a player to keep them in Favourites. Open it for anyone in your lobby from the Players screen. Without League running, pick a region and Lanewise asks OP.GG instead. |
+| ![Champions](docs/screenshots/champions.png) | **Champions** (⌘0). OP.GG's tier list for each role: tier, win, pick and ban rate, and how far each champion moved since last patch. Order it by any of them or search every role at once, with the biggest movers of the patch above the list. Select a champion for its runes (with *Apply to Client*), spells, skill order, common build (with *Add to Shop*), its hardest matchups, the champions it beats most and its best partners in each role, for ranked or (builds only) for ARAM. It needs no game, and no League client except for *Apply to Client* and *Add to Shop*. |
+| ![TFT Comps](docs/screenshots/tft.png) | **TFT Comps.** OP.GG's meta comps for Teamfight Tactics: each comp's board with where every unit stands, the boards on the way there (around level 5 and level 7), the items for each carry and the order to give them, its traits, and the item recipe sheet. Search the comps by name, unit or trait. Two more lists sit next to them: **Units**, with the item builds each unit ends games with most, and **Items**, with what each item does, what it is built from and which units hold it most. A reference for before and between games: Lanewise never reads a TFT game and gives no advice during one (see below). |
 | ![Champion Pool](docs/screenshots/champion-pool.png) | **Champion Pool** (⌘8). Your champions by role from your recent games and mastery, which of them are strong this patch, and which drag your results down. It loads up to 60 of your recent games only when you open it. |
 | ![Progress](docs/screenshots/progress.png) | **Progress** (⌘9). How you're trending: your LP over time, a win-rate calendar, a skill radar, your duo partners and an improvement challenge, described below. |
 | ![Draft](docs/screenshots/draft.png) | **Draft** (champ select). The loadout described above, plus scouting for both teams. Ranked champ select hides your teammates' names, so they're looked up at the loading screen. |
@@ -167,7 +172,9 @@ What's on **Progress**:
 
 - **LP over time:** your position on the ladder game by game, for Solo/Duo and Flex, worked back from your
   rank now with the LP change Lanewise recorded after each ranked game. It only knows the games played while
-  Lanewise was running.
+  Lanewise was running: where your match history shows a ranked game it has no LP change for, the line is
+  dashed and a note says how many are missing, since everything older than a missing game is off by whatever
+  that game won or lost.
 
 - **Win-rate calendar and skill radar:** the last weeks day by day, and how you fight, farm and keep vision
   over your last 20 games.
@@ -179,8 +186,9 @@ What's on **Progress**:
 
 **Teamfight Tactics.** Riot's rules for TFT tools don't allow suggestions based on the game you are in, or
 real-time data that improves your play, and Riot's local APIs don't expose the TFT board in any case. So TFT
-Comps is static: public data that exists before a game starts, the same for everyone. TFT games themselves are
-left alone, with no overlay and no requests.
+Comps is static: public data that exists before a game starts, the same for everyone. That goes for the Units
+and Items lists too: they are counts over everyone's games, and the search field only filters the lists by
+name. TFT games themselves are left alone, with no overlay and no requests.
 
 Screenshots use Lanewise's sample players with live build data from OP.GG.
 
@@ -198,6 +206,9 @@ and ARAM Mayhem) to try every screen and the overlay without a game.
 
 **Shortcuts**
 
+The ⌃⇧ keys below are the ones Lanewise starts with. Change any of them in Settings → Overlay → *Shortcuts*:
+click one, press the new keys (with ⌃, ⌥ or ⌘), and Esc cancels.
+
 | Keys | Action |
 |---|---|
 | Hold Tab | Show Gold Diff, Next Item and the Lanes tile |
@@ -211,15 +222,21 @@ and ARAM Mayhem) to try every screen and the overlay without a game.
 | ⌃⇧N | The same for Baron |
 | ⌃⇧C | Copy the enemy spell timers for team chat again (only works during a game) |
 
-⌃⇧B, ⌃⇧C, ⌃⇧D and ⌃⇧N are system-wide, so Lanewise only registers them while a game is on and releases them
-afterwards. You can turn them off in Settings → Overlay (*Objectives* and *Spell timers for team chat*).
+⌃⇧B, ⌃⇧C, ⌃⇧D and ⌃⇧N (or the keys you gave them) are system-wide, so Lanewise only registers them while a
+game is on and releases them afterwards. You can turn them off in Settings → Overlay (*Objectives* and *Spell timers for team chat*).
 
-**The clipboard.** Spell timers are the only thing Lanewise ever puts on the clipboard: when you mark or clear
-an enemy spell (Settings → Overlay → *Copy timers as you mark them*, on by default), on ⌃⇧C and on Game Plan's
+**The clipboard.** Lanewise puts two things on the clipboard. Spell timers: when you mark an enemy spell
+(Settings → Overlay → *Copy timers as you mark them*, on by default), on ⌃⇧C and on Game Plan's
 *Copy Timers for Chat* button. While that line is still on the clipboard it follows the timers (a spell that
 comes back drops off) and it is taken off when the game ends. Marking a spell replaces what was on the
 clipboard; anything you copy afterwards is left alone. Nothing is typed into the game for you: you paste it
-yourself.
+yourself. And the diagnostics report, when you ask for it (below). Lanewise reads the clipboard at one moment
+only: when you click *Paste Lobby* in Player Lookup, to find the Riot IDs in what you copied.
+
+**If something isn't working.** *Help → Copy Diagnostics* (also in the menu bar menu and in Settings → General)
+puts a plain-text picture of what Lanewise sees on the clipboard: versions, settings, screens, the overlay's
+windows and the state of the last game's overlay. It has no Riot ID, no player names and nothing about how
+your games went, and it goes nowhere unless you paste it somewhere.
 
 ## How it works
 
@@ -227,7 +244,7 @@ yourself.
 |---|---|
 | League client local API (127.0.0.1) | Your account, rank, region, owned champions, friends (only to recognize duo partners in your own games), champ select, the game's players, match history, mastery and player lookups. Found through the client's lockfile, or its process arguments if League is installed outside /Applications. No API key. |
 | Live Client Data API (127.0.0.1:2999) | Riot's official in-game API: the clock, scores, items, summoner spells, runes, your own level and skill points, and the event feed (kills, Dragon, Baron, towers, inhibitors). |
-| [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta (the tier list), ARAM Mayhem augments, top players' recent builds, and Teamfight Tactics comps and item recipes (asked for when you open TFT Comps, with nothing about you). Champion names (yours, the ones in your game and any you open on the Champions screen), roles, the game mode and your rank tier are sent, and for top players' builds the region you pick in Settings and then the Riot IDs of the public champion leaderboard's top players (nobody from your games). The Riot ID and region you search are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours, and an older answer (up to a week) is used when OP.GG can't be reached. |
+| [OP.GG](https://op.gg) public API | Common runes, builds, spells, skill orders, counters, synergies, lane matchups, lane meta (the tier list), ARAM Mayhem augments, top players' recent builds, and Teamfight Tactics comps, item recipes and item statistics (asked for when you open TFT Comps, and for a unit or an item when you open its page, which sends that unit's or item's id and nothing about you). Champion names (yours, the ones in your game and any you open on the Champions screen), roles, the game mode and your rank tier are sent, and for top players' builds the region you pick in Settings and then the Riot IDs of the public champion leaderboard's top players (nobody from your games). The Riot ID and region you search are sent only when you look a player up without League running, and those answers are kept in memory only. Everything else is cached for 6 hours, and an older answer (up to a week) is used when OP.GG can't be reached. |
 | [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | Champion, item, rune and summoner spell data and icons, and the names and icons of Teamfight Tactics units, items and traits. The data files of the current patch are kept on this Mac (in its caches folder), so Lanewise still has them when it opens at login before the network is up; a launch only asks for the patch number. |
 | [CommunityDragon](https://communitydragon.org) | Icons for rune stat shards, which Data Dragon doesn't include. |
 | Discord app (local socket on this Mac) | Rich Presence, only if you turn on Discord status: your champion, mode and game time, sent to the Discord app running on this Mac and nowhere else. |
@@ -275,21 +292,22 @@ swift run Lanewise --snapshot /tmp/draft.png --scene draft --appearance light
 ```
 
 Snapshot scenes: `overview`, `history`, `history-detail`, `history-timeline`, `lookup`, `lookup-opgg`,
-`lookup-lobby`, `lookup-states`, `pool`, `progress`, `champions`, `champions-search`, `champions-aram`, `tft`, `draft`,
-`draft-noslot`, `pickboard`, `situational`,
+`lookup-lobby`, `lookup-states`, `pool`, `progress`, `champions`, `champions-search`, `champions-aram`, `tft`,
+`tft-search`, `tft-units`, `tft-items`, `draft`, `draft-noslot`, `pickboard`, `situational`,
 `probuilds`, `players`, `players-inspector`, `plan`, `plan-loading`, `scoreboard`, `settings`,
-`settings-general`, `overlays`, `overlays-aram`, `loading`, `loading-aram`, `menubar`, `tilt`. These render offscreen, without opening any
-windows. `--sort meta|matchup|teamFit|mine` picks the pick board's order in `pickboard`.
+`settings-general`, `overlays`, `overlays-aram`, `overlays-item`, `loading`, `loading-aram`, `menubar`, `tilt`. These render
+offscreen, without opening any windows. `--sort meta|matchup|teamFit|mine` picks the pick board's order in `pickboard`.
 
 Diagnostic scenes print checks instead of rendering: `window-sizing`, `tab-stress` (overlay sizing),
 `timer-test` (spell timers), `objective-test` (objective timers), `decode-test` (the Live Client,
 analysis, matchup, augment and lane meta payloads decode, the tier list's order, search and movers, the LP
-graph, the pasted lobby, the TFT comps, recipes and names, the skill to level next, the spell timers' chat line and how the clipboard follows it, the preview's event log, and the static data read back from disk), `opgg-test` (OP.GG answers, and an answer kept on disk is used when it can't be reached),
+graph and its gaps, the pasted lobby, the TFT comps, recipes, names, unit builds, item holders and search, the skill to level next, the spell timers' chat line and how the clipboard follows it, the shortcuts and their conflicts, the enemy item notes, the preview's event log, and the static data read back from disk), `opgg-test` (OP.GG answers, and an answer kept on disk is used when it can't be reached),
 `mode-test` (which queue is which game mode), `session-test` (the session store: recording, saving and the sample day),
 `grade-test` (the sample games' grades), `discord-test` (the Rich Presence payloads for each preview phase,
-without connecting) and `update-test` (the updater: version numbers, what it offers and what it refuses; its
-last line asks GitHub for the latest release and only reports). `update-install-test` runs the updater's
-install step, and `scripts/ci-checks.sh` gives it throwaway app bundles to replace.
+without connecting) and `update-test` (the updater: version numbers, what it offers and what it refuses, when a
+check is due, and reopening or putting the old version back; its last line asks GitHub for the latest release
+and only reports). `update-install-test` runs the updater's install step, and `scripts/ci-checks.sh` gives it
+throwaway app bundles to replace.
 
 `scripts/ci-checks.sh` runs every diagnostic scene (a line that starts with `FAIL` fails it) and renders every
 snapshot scene in both appearances into `build/checks`. GitHub Actions runs it on every push and pull request
@@ -313,14 +331,15 @@ Sources/Lanewise/
   Data/         Data Dragon static data, image cache
   Meta/         OP.GG client, popular data, game modes, team composition, build tiers,
                 pick board, tier list, situational items, pro builds, objective timers, game grade,
-                build progress, skill order, spell timers, farm benchmark, TFT comps
+                build progress, skill order, spell timers, enemy item notes, farm benchmark, TFT comps,
+                units and items
   MenuBar/      today's session, break reminder, Discord status
   Model/        player profiles, stats, tags, premades, match history, champion pool,
                 duo partners, challenges, LP history, pasted lobbies
   Services/     GameMonitor (polling and state), profile loader, account data, match history,
                 player lookup, post-game summary, session history, game timelines, notifications,
-                login item and the updater
-  Overlay/      overlay windows, hotkeys, HUD and Lanes tiles
+                login item, the updater and the diagnostics report
+  Overlay/      overlay windows, hotkeys and their bindings, HUD and Lanes tiles
   Views/        main window screens and design system
   Demo/         preview data
 ```

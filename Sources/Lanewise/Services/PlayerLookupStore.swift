@@ -250,6 +250,19 @@ final class PlayerLookupStore {
         lobby = []
     }
 
+    /// Back to an empty screen: a preview ended, and its sample player is nobody to keep showing (or to pin). Answers
+    /// still on their way are dropped.
+    func reset() {
+        searchToken += 1
+        clearLobby()
+        query = ""
+        state = .idle
+        history = nil
+        source = .client
+        proName = nil
+        previewFavorites = []
+    }
+
     /// Snapshots only: shows a state without searching.
     func showForPreview(_ state: State, source: Source) {
         self.state = state

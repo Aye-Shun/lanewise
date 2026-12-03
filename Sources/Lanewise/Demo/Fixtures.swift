@@ -123,6 +123,22 @@ enum Fixtures {
     LolGetChampionAnalysis(Data(Summary(AverageStats(13889,0.51,0.1,0.03,2.54,1,8),[Position([Counter(10,"Kayle",42,14),Counter(69,"Cassiopeia",64,27),Counter(136,"Aurelion Sol",74,33)])]),"AP",[WeakCounter(55,"Katarina",355,0.45,0.55),WeakCounter(99,"Lux",215,0.46,0.54),WeakCounter(166,"Akshan",146,0.46,0.54)],CoreItems([3118,4645,3157],971,502,0.13),CoreItems([3020],7253,3743,0.58),CoreItems([1056,2003,2003],12729,6517,0.99),[CoreItems([3118],8332,4277,0.66),CoreItems([4645],5927,3095,0.47),CoreItems([3100],4060,2230,0.32)],[CoreItems([3089],950,540,0.32),CoreItems([3157],739,446,0.25),CoreItems([3135],247,138,0.08)],[CoreItems([3089],148,96,0.2),CoreItems([3135],126,64,0.17),CoreItems([3157],116,64,0.16)],[CoreItems([3102],3,1,0.21),CoreItems([4629],3,2,0.21),CoreItems([3100],2,2,0.14)],CoreItems([4,14],8890,4576,0.69),Runes(8112,8100,[8112,8139,8140,8106],8200,[8210,8226],[5005,5008,5001],6015,3050,0.47),Skills(["W","Q","E","Q","Q","R","Q","W","Q","W","R","W","W","E","E"],0.58),SkillMasteries(["Q","W","E"],0.92)))
     """#
 
+    /// `lol_get_champion_analysis` for Ahri mid in class notation (ranked, default tier, fetched 2026-12-02), asked for
+    /// the champions it beats and its partners in all five roles: OP.GG leaves out Ahri's own role and says so in
+    /// `_field_diagnostics`, and one class (`Top`) serves every role's list.
+    static let analysisPartners = #"""
+    class LolGetChampionAnalysis: data,_field_diagnostics
+    class Data: summary,strong_counters,synergies
+    class Summary: average_stats
+    class AverageStats: play,win_rate
+    class StrongCounter: champion_id,champion_name,play,my_win_rate,counter_win_rate
+    class Synergies: top,jungle,adc,support
+    class Top: champion_id,synergy_champion_id,synergy_champion_name,score_rank,play,win_rate
+    class FieldDiagnostics: unmatched_fields,hint
+
+    LolGetChampionAnalysis(Data(Summary(AverageStats(321285,0.51)),[StrongCounter(901,"Smolder",405,0.58,0.42),StrongCounter(54,"Malphite",511,0.61,0.39),StrongCounter(81,"Ezreal",5048,0.56,0.44)],Synergies([Top(103,41,"Gangplank",10,1609,0.55),Top(103,58,"Renekton",7,1851,0.55),Top(103,54,"Malphite",6,1874,0.53)],[Top(103,62,"Wukong",6,2232,0.52),Top(103,59,"Jarvan IV",4,2254,0.54),Top(103,950,"Naafiri",5,2240,0.53)],[Top(103,21,"Miss Fortune",10,1989,0.55),Top(103,498,"Xayah",4,3710,0.54),Top(103,222,"Jinx",9,2036,0.52)],[Top(103,89,"Leona",6,2513,0.54),Top(103,497,"Rakan",9,1844,0.54),Top(103,12,"Alistar",7,2148,0.53)])),FieldDiagnostics(["data.synergies.mid[].champion_id","data.synergies.mid[].win_rate"],"These field names did not match the response and were skipped. Array fields need \"[]\" before the dot (e.g. \"strong_counters[].win\", not \"strong_counters.win\")."))
+    """#
+
     // MARK: - Teamfight Tactics
 
     /// `tft_list_meta_decks`, trimmed: an S comp with its board and an earlier board (the level comes as text), an OP
@@ -164,6 +180,28 @@ enum Fixtures {
       {"apiName": "DA_DeathbladeRadiant", "name": "Radiant Deathblade", "category": "radiant", "desc": "More.", "composition": []},
       "not an item"
     ]}
+    """#
+
+    /// `tft_get_champion_item_build`, trimmed and with round numbers: the unit's most played build (not listed first), a
+    /// build with one item twice, a build listed a second time, a build nobody played and a row that isn't one.
+    static let tftUnitBuilds = #"""
+    {"data": [
+      {"characterId": "DA_Jinx19", "itemNames": ["DA_Deathblade", "DA_GuinsoosRageblade", "DA_InfinityEdge"], "totalChampionCount": 1000, "itemCount": 100, "winCount": 13, "top4Count": 58, "winRate": 0.13, "top4Rate": 0.58, "avgPlacement": 4.1},
+      {"characterId": "DA_Jinx19", "itemNames": ["DA_GuinsoosRageblade", "DA_InfinityEdge", "DA_LastWhisper"], "totalChampionCount": 1000, "itemCount": 400, "winCount": 60, "top4Count": 240, "winRate": 0.15, "top4Rate": 0.6, "avgPlacement": 3.9},
+      {"characterId": "DA_Jinx19", "itemNames": ["DA_GuinsoosRageblade", "DA_GuinsoosRageblade", "DA_InfinityEdge"], "totalChampionCount": 1000, "itemCount": 50, "winRate": 0.1, "top4Rate": 0.5, "avgPlacement": 4.5},
+      {"characterId": "DA_Jinx19", "itemNames": ["DA_GuinsoosRageblade", "DA_InfinityEdge", "DA_LastWhisper"], "totalChampionCount": 1000, "itemCount": 7},
+      {"characterId": "DA_Jinx19", "itemNames": ["DA_RedBuff", "DA_RedBuff", "DA_RedBuff"], "totalChampionCount": 1000, "itemCount": 0},
+      "not a build"
+    ]}
+    """#
+
+    /// `tft_list_champions_for_item`: a bare list, here with a unit twice, a unit without games and a row that isn't one.
+    static let tftItemHolders = #"""
+    [{"characterId": "DA_Vayne19", "totalCount": 530, "winCount": 54, "top4Count": 305, "winRate": 0.1, "top4Rate": 0.58, "avgPlacement": 4.17},
+     {"characterId": "DA_Jinx19", "totalCount": 912, "winRate": 0.13, "top4Rate": 0.56, "avgPlacement": 4.18},
+     {"characterId": "DA_Jinx19", "totalCount": 12},
+     {"characterId": "DA_Ziggs19", "totalCount": 0},
+     7]
     """#
 
     /// Riot's static TFT files, trimmed. One champion is keyed by a path, the way some patches' files are.

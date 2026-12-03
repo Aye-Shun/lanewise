@@ -18,8 +18,8 @@ run() { perl -e 'alarm shift; exec @ARGV or exit 127' "$LIMIT" "$BIN" "$@"; }
 
 DIAGNOSTICS=(mode-test decode-test opgg-test session-test grade-test objective-test discord-test update-test timer-test window-sizing tab-stress lookup-test)
 SCENES=(overview history history-detail history-timeline lookup lookup-opgg lookup-lobby lookup-states pool progress
-        champions champions-search champions-aram tft draft draft-noslot pickboard situational probuilds players players-inspector plan plan-loading scoreboard
-        settings settings-general overlays overlays-aram loading loading-aram menubar tilt)
+        champions champions-search champions-aram tft tft-search tft-units tft-items draft draft-noslot pickboard situational probuilds players
+        players-inspector plan plan-loading scoreboard settings settings-general overlays overlays-aram overlays-item loading loading-aram menubar tilt)
 # Checks that depend on the machine rather than the code.
 ALLOWED='in-game hotkeys|settings:'
 
@@ -35,8 +35,10 @@ for scene in "${DIAGNOSTICS[@]}"; do
     fi
 done
 
-# The updater's install step, on throwaway bundles: an "installed" 0.9.0 is replaced from a zipped 9.9.9, and a copy
-# changed after signing is refused. Nothing outside $OUT is touched.
+# The updater's install step, on throwaway bundles: an "installed" 0.9.0 is replaced from a zipped 9.9.9, a copy
+# changed after signing is refused, and so is one this Mac would be too old for. The script that reopens the app is
+# run with a stand-in for `open`: a new version that won't open is swapped back for the old one. Nothing outside $OUT
+# and a temporary folder is touched.
 echo "::group::update-install-test"
 UPDATE="$OUT/update-install"
 rm -rf "$UPDATE"
@@ -55,6 +57,7 @@ make_app() {  # make_app <folder> <version>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$2</string>
     <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict>
 </plist>
 PLIST
@@ -74,8 +77,8 @@ if [[ $status -ne 0 ]]; then echo "FAILED update-install-test: exit status $stat
 if grep -E '^FAIL' "$OUT/update-install-test.log" >/dev/null; then
     echo "FAILED update-install-test:"; grep -E '^FAIL' "$OUT/update-install-test.log"; failed=1
 fi
-# Four checks must have run: a scene that printed nothing proves nothing.
-if [[ $(grep -cE '^ok  ' "$OUT/update-install-test.log") -lt 4 ]]; then echo "FAILED update-install-test: fewer than 4 checks ran"; failed=1; fi
+# Seven checks must have run: a scene that printed nothing proves nothing.
+if [[ $(grep -cE '^ok  ' "$OUT/update-install-test.log") -lt 7 ]]; then echo "FAILED update-install-test: fewer than 7 checks ran"; failed=1; fi
 rm -rf "$UPDATE"
 
 for scene in "${SCENES[@]}"; do

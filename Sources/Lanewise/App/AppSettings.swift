@@ -52,7 +52,7 @@ enum OverlayPanelKind: String, CaseIterable, Identifiable {
         case .gold: "Item gold against your lane opponent, plus team totals."
         case .build: "The next item in a common build, adjusted to what you own, and the skill to level next."
         case .farm: "A small row with your CS per minute, total CS and share of lane minions."
-        case .objectives: "When Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces. Once a Dragon, Elder Dragon or Baron row says Up, click it to mark a kill you saw."
+        case .objectives: "When Void Grubs and the Rift Herald spawn, and when Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces. Once a Dragon, Elder Dragon or Baron row says Up, click it to mark a kill you saw."
         case .augments: "ARAM Mayhem only: augments that perform well on your champion, from OP.GG, as a reference list."
         }
     }
@@ -151,6 +151,27 @@ final class AppSettings {
     var checksForUpdates: Bool { didSet { defaults.set(checksForUpdates, forKey: "checksForUpdates") } }
     /// A notification when the daily check finds a newer Lanewise (once per version).
     var notifyUpdates: Bool { didSet { defaults.set(notifyUpdates, forKey: "notifyUpdates") } }
+    /// The shortcuts that were changed, by action (`HotkeyAction`'s raw value); the rest keep their defaults.
+    var hotkeys: [String: HotkeyBinding] {
+        didSet {
+            defaults.set(HotkeyBindings.encode(hotkeys), forKey: "hotkeys")
+            HotKeys.shared.rebind()
+        }
+    }
+
+    func binding(_ action: HotkeyAction) -> HotkeyBinding {
+        hotkeys[action.rawValue] ?? action.defaultBinding
+    }
+
+    /// Changes a shortcut. The default is kept as no change, so a later version can move a default.
+    func setBinding(_ binding: HotkeyBinding, for action: HotkeyAction) {
+        var updated = hotkeys
+        updated[action.rawValue] = binding == action.defaultBinding ? nil : binding
+        hotkeys = updated
+    }
+
+    /// A note in the HUD's header when the lane opponent finishes an item.
+    var enemyItemNotes: Bool { didSet { defaults.set(enemyItemNotes, forKey: "enemyItemNotes") } }
     /// OP.GG region for Player Lookup when League isn't running; nil follows the account's region.
     var lookupRegion: String? { didSet { Self.store(lookupRegion, "lookupRegion", defaults) } }
     var lastKnownRegion: String? { didSet { Self.store(lastKnownRegion, "lastKnownRegion", defaults) } }
@@ -221,6 +242,8 @@ final class AppSettings {
         spellTimerHotkey = d.object(forKey: "spellTimerHotkey") as? Bool ?? true
         autoCopySpellTimers = d.object(forKey: "autoCopySpellTimers") as? Bool ?? true
         checksForUpdates = d.object(forKey: "checksForUpdates") as? Bool ?? true
+        enemyItemNotes = d.object(forKey: "enemyItemNotes") as? Bool ?? true
+        hotkeys = HotkeyBindings.decode(d.data(forKey: "hotkeys"))
         notifyUpdates = d.object(forKey: "notifyUpdates") as? Bool ?? true
         lookupRegion = d.string(forKey: "lookupRegion")
         lastKnownRegion = d.string(forKey: "lastKnownRegion")
@@ -260,7 +283,13 @@ enum KeyNames {
         kVK_ANSI_S: "S", kVK_ANSI_T: "T", kVK_ANSI_U: "U", kVK_ANSI_V: "V", kVK_ANSI_W: "W", kVK_ANSI_X: "X",
         kVK_ANSI_Y: "Y", kVK_ANSI_Z: "Z", kVK_ANSI_0: "0", kVK_ANSI_1: "1", kVK_ANSI_2: "2", kVK_ANSI_3: "3",
         kVK_ANSI_4: "4", kVK_ANSI_5: "5", kVK_ANSI_6: "6", kVK_ANSI_7: "7", kVK_ANSI_8: "8", kVK_ANSI_9: "9",
-        kVK_Tab: "Tab", kVK_Space: "Space", kVK_Escape: "Esc",
+        kVK_Tab: "Tab", kVK_Space: "Space", kVK_Escape: "Esc", kVK_Return: "Return", kVK_Delete: "Delete",
+        kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6", kVK_F7: "F7", kVK_F8: "F8",
+        kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12",
+        kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
+        kVK_ANSI_Minus: "-", kVK_ANSI_Equal: "=", kVK_ANSI_LeftBracket: "[", kVK_ANSI_RightBracket: "]",
+        kVK_ANSI_Semicolon: ";", kVK_ANSI_Quote: "'", kVK_ANSI_Comma: ",", kVK_ANSI_Period: ".", kVK_ANSI_Slash: "/",
+        kVK_ANSI_Backslash: "\\", kVK_ANSI_Grave: "`",
     ]
 
     static func name(for code: Int) -> String {

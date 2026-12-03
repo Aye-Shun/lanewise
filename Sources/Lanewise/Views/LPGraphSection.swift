@@ -7,14 +7,17 @@ struct LPGraphSection: View {
     @State private var queue = LPHistory.soloQueue
 
     var body: some View {
-        let games = SessionStore.shared.games
+        // Another account's games on this Mac aren't this ladder's. Games saved before the log kept the account, and
+        // every game while League is closed, count as they always did.
+        let account: String? = SessionStore.shared.isDemo ? nil : GameMonitor.shared.me?.puuid
+        let games = SessionStore.shared.games.filter { $0.belongs(to: account) }
         let hasSolo = Self.hasGames(games, LPHistory.soloQueue)
         let hasFlex = Self.hasGames(games, LPHistory.flexQueue)
         let shown = Self.shownQueue(queue, hasSolo: hasSolo, hasFlex: hasFlex)
         let rank: RankInfo? = shown == LPHistory.flexQueue ? AccountStore.shared.flexRank : AccountStore.shared.soloRank
-        let history = LPHistory(games: games, queue: shown, current: rank)
+        let history = LPHistory(games: games, queue: shown, current: rank, unrecorded: Self.unrecorded(games, queue: shown))
         InsetSection("LP over time", trailing: trailing(history),
-                     footer: "Worked back from your rank now with the LP change Lanewise recorded after each ranked game (it keeps your last 300 games). Games played while Lanewise wasn't running aren't in it.",
+                     footer: "Worked back from your rank now with the LP change Lanewise recorded after each ranked game (it keeps your last 300 games). A game played while Lanewise wasn't running has no LP change to draw: the line is dashed where your match history shows one.",
                      accessory: {
             if hasSolo && hasFlex {
                 Picker("Queue", selection: $queue) {
@@ -40,10 +43,40 @@ struct LPGraphSection: View {
                     .padding(.horizontal, 10)
                     .padding(.top, 12)
                     .padding(.bottom, 6)
+                if history.missing > 0 {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "questionmark.circle").font(.system(size: 11))
+                        Text(Self.missingNote(history)).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(Palette.secondaryLabel)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 RowDivider(inset: 0)
                 InfoStrip(cells: cells(history))
             }
         }
+    }
+
+    /// The ranked games the game log never saw, from the match history as far as it is loaded (nothing is asked for
+    /// here). The preview's sample history isn't the sample log's games, so it brings its own.
+    private static func unrecorded(_ games: [SessionStore.Game], queue: Int) -> [Date] {
+        if SessionStore.shared.isDemo { return queue == LPHistory.soloQueue ? DemoData.unrecordedRankedGames() : [] }
+        return LPHistory.unrecorded(history: MatchHistoryStore.shared.games, recorded: games, queue: queue)
+    }
+
+    /// Why part of the line is dashed, and what that does to the rest of it.
+    static func missingNote(_ history: LPHistory) -> String {
+        let count = history.missing
+        let games = count == 1 ? "1 ranked game here has" : "\(count) ranked games here have"
+        var text = "\(games) no LP change on record (Lanewise wasn't running, or your LP hadn't updated yet). The line is dashed there"
+        if history.missingAfter > 0 {
+            text += ", and \(history.missingAfter == count ? "" : "\(history.missingAfter) of them ")came after the newest game shown, so the whole line can be off by what \(history.missingAfter == 1 ? "it" : "they") won or lost."
+        } else {
+            text += "; everything to its left can be off by what \(count == 1 ? "it" : "they") won or lost."
+        }
+        return text
     }
 
     private static func hasGames(_ games: [SessionStore.Game], _ queue: Int) -> Bool {
@@ -133,11 +166,33 @@ private struct LPChart: View {
                         .frame(width: Self.labelWidth - 6, alignment: .trailing)
                         .position(x: (Self.labelWidth - 6) / 2, y: y)
                 }
+                // The games in order, joined by a solid line; across a stretch with games that aren't on record, dashed.
                 Path { path in
-                    path.move(to: spots.start)
-                    for spot in spots.games { path.addLine(to: spot) }
+                    var from = spots.start
+                    for (index, spot) in spots.games.enumerated() {
+                        if history.points[index].missingBefore == 0 {
+                            path.move(to: from)
+                            path.addLine(to: spot)
+                        }
+                        from = spot
+                    }
                 }
                 .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                Path { path in
+                    var from = spots.start
+                    for (index, spot) in spots.games.enumerated() {
+                        if history.points[index].missingBefore > 0 {
+                            path.move(to: from)
+                            path.addLine(to: spot)
+                        }
+                        from = spot
+                    }
+                    if history.missingAfter > 0 {
+                        path.move(to: from)
+                        path.addLine(to: CGPoint(x: plot.maxX, y: from.y))
+                    }
+                }
+                .stroke(Palette.secondaryLabel, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 5]))
                 ForEach(Array(history.points.enumerated()), id: \.element.id) { index, point in
                     dot(point).position(spots.games[index])
                 }
@@ -150,7 +205,8 @@ private struct LPChart: View {
 
     /// Where the line starts (before the first game) and where each game sits, left to right.
     private func positions(_ plot: CGRect, bottom: Double, top: Double) -> (start: CGPoint, games: [CGPoint]) {
-        let count = history.points.count
+        // Games that came after the newest one shown get a slot of their own at the right edge, for the dashed stub.
+        let count = history.points.count + (history.missingAfter > 0 ? 1 : 0)
         let step = plot.width / CGFloat(max(count, 1))
         let start = CGPoint(x: plot.minX, y: height(Double(history.start), plot, bottom: bottom, top: top))
         var games: [CGPoint] = []
@@ -192,7 +248,11 @@ private struct LPChart: View {
             let rank = LPHistory.rank(at: point.after)
             text += " · \(rank.title) \(rank.lp) LP"
         }
-        return text + " · " + point.endedAt.formatted(.dateTime.month(.abbreviated).day())
+        text += " · " + point.endedAt.formatted(.dateTime.month(.abbreviated).day())
+        if point.missingBefore > 0 {
+            text += " · \(point.missingBefore) ranked \(point.missingBefore == 1 ? "game" : "games") before it not on record"
+        }
+        return text
     }
 
     /// The dates of the first and the newest game, under the ends of the line.
@@ -218,6 +278,7 @@ private struct LPChart: View {
             let now = LPHistory.rank(at: history.end)
             text += ", now \(now.title) \(now.lp) LP"
         }
+        if history.missing > 0 { text += ". " + LPGraphSection.missingNote(history) }
         return text
     }
 }

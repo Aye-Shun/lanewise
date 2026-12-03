@@ -84,11 +84,15 @@ final class PostGameTracker {
             averageDamagePerMinute: minutes > 0 ? Double(damage) / minutes : nil
         )
         summary = result
+        // The LP graph works back from the rank the account store holds, so that has to be the rank after this game.
+        if rankedQueue != nil, let client = GameMonitor.shared.lcu, let me = GameMonitor.shared.me {
+            await AccountStore.shared.refresh([.rank], client: client, me: me)
+        }
         SessionStore.shared.record(.init(
             id: gameId, endedAt: game.createdAt.addingTimeInterval(Double(game.durationSeconds)), championId: game.me.championId,
             queueId: game.queueId, win: game.me.win, remake: false, lpDelta: lpChange, kills: game.me.kills, deaths: game.me.deaths,
             assists: game.me.assists, cs: game.me.cs, durationSec: game.durationSeconds, visionScore: game.me.vision,
-            damage: game.me.damage
+            damage: game.me.damage, puuid: GameMonitor.shared.me?.puuid
         ))
         if AppSettings.shared.notifyPostGame { await notify(result, history: history) }
     }

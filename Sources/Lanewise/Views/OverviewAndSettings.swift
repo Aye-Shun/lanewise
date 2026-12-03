@@ -44,18 +44,20 @@ struct OverviewView: View {
                     }
                 }
                 LabeledContent("Hide a tile until the next game") { Keycap(key: "×") }
-                LabeledContent("Overlay on or off") { KeycapRow(keys: ["⌃", "⇧", "O"]) }
-                LabeledContent("Arrange panels") { KeycapRow(keys: ["⌃", "⇧", "M"]) }
+                LabeledContent("Overlay on or off") { KeycapRow(keys: settings.binding(.overlay).keys) }
+                LabeledContent("Arrange panels") { KeycapRow(keys: settings.binding(.arrange).keys) }
                 if settings.objectiveHotkeys {
-                    LabeledContent("Mark a Dragon kill (in game)") { KeycapRow(keys: ["⌃", "⇧", "D"]) }
-                    LabeledContent("Mark a Baron kill (in game)") { KeycapRow(keys: ["⌃", "⇧", "N"]) }
+                    LabeledContent("Mark a Dragon kill (in game)") { KeycapRow(keys: settings.binding(.dragon).keys) }
+                    LabeledContent("Mark a Baron kill (in game)") { KeycapRow(keys: settings.binding(.baron).keys) }
                 }
                 if settings.bookmarkHotkey {
-                    LabeledContent("Mark a moment on the timeline (in game)") { KeycapRow(keys: ["⌃", "⇧", "B"]) }
+                    LabeledContent("Mark a moment on the timeline (in game)") { KeycapRow(keys: settings.binding(.bookmark).keys) }
                 }
                 if settings.spellTimerHotkey {
-                    LabeledContent("Copy enemy spell timers again (in game)") { KeycapRow(keys: ["⌃", "⇧", "C"]) }
+                    LabeledContent("Copy enemy spell timers again (in game)") { KeycapRow(keys: settings.binding(.copyTimers).keys) }
                 }
+                Text("Change these in Settings → Overlay → Shortcuts.")
+                    .font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel)
             }
 
             Section("Preview without a game") {
@@ -149,6 +151,7 @@ struct GeneralSettings: View {
     @Environment(AppSettings.self) private var settings
     @State private var opensAtLogin = LoginItem.isEnabled
     @State private var loginError: String?
+    @State private var diagnosticsCopied = false
 
     var body: some View {
         @Bindable var settings = settings
@@ -162,7 +165,7 @@ struct GeneralSettings: View {
             } header: {
                 Text("Updates")
             } footer: {
-                Text("Lanewise asks GitHub for its latest release: once a day at most, and never during a game or champ select. Nothing is downloaded until you click Update. The new version is then checked, takes the place of this copy, and Lanewise reopens with your settings as they were.")
+                Text("Lanewise asks GitHub for its latest release: once a day at most, and never during a game or champ select. Nothing is downloaded until you click Update. The new version is then checked, takes the place of this copy, and Lanewise reopens with your settings as they were. If the new version can't open on this Mac, the one you had is put back. After an update macOS may ask again for Input Monitoring, if you use the Toggle Next Item shop key.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
@@ -264,7 +267,7 @@ struct GeneralSettings: View {
             } header: {
                 Text("After a game")
             } footer: {
-                Text("Your LP change, and how your KDA, CS and damage compared to your recent average. The same summary appears at the top of Match History. Press ⌃⇧B during a game to mark a moment on its timeline.")
+                Text("Your LP change, and how your KDA, CS and damage compared to your recent average. The same summary appears at the top of Match History. Press \(settings.binding(.bookmark).label) during a game to mark a moment on its timeline.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
@@ -315,6 +318,24 @@ struct GeneralSettings: View {
                     Text("\(Int((settings.textScale * 100).rounded()))%").monospacedDigit().frame(width: 44, alignment: .trailing)
                 }
             }
+
+            Section {
+                HStack {
+                    Button("Copy Diagnostics") {
+                        DiagnosticsReport.copy()
+                        diagnosticsCopied = true
+                    }
+                    if diagnosticsCopied {
+                        Label("Copied. Paste it where you're reporting the problem.", systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 11)).foregroundStyle(Palette.positive)
+                    }
+                }
+            } header: {
+                Text("If something isn't working")
+            } footer: {
+                Text("Copies a description of what Lanewise sees: versions, your screens, League's window, each tile's window and your settings, now and as they were during your last game. It has no Riot ID and no player names in it, it only goes to the clipboard, and it is also under Help in the menu bar. For a tile that doesn't show in a game: play a minute, hold Tab once, then copy it.")
+                    .foregroundStyle(Palette.secondaryLabel)
+            }
         }
         .formStyle(.grouped)
         .onAppear { opensAtLogin = LoginItem.isEnabled }
@@ -340,6 +361,9 @@ struct OverlaySettings: View {
     @State private var recordingKey = false
     @State private var keyMonitor: Any?
     @State private var hasInputMonitoring = KeyState.hasInputMonitoring
+    /// The shortcut waiting for its new keys, and why the last keys pressed were not taken.
+    @State private var recordingAction: HotkeyAction?
+    @State private var shortcutNote: String?
 
     var body: some View {
         @Bindable var settings = settings
@@ -349,7 +373,7 @@ struct OverlaySettings: View {
                     HStack {
                         Text("Show overlay in game")
                         Spacer()
-                        KeycapRow(keys: ["⌃", "⇧", "O"])
+                        KeycapRow(keys: settings.binding(.overlay).keys)
                     }
                 }
             } footer: {
@@ -359,10 +383,11 @@ struct OverlaySettings: View {
 
             Section {
                 ForEach(OverlayPanelKind.hudModules) { panel in moduleToggle(panel) }
+                Toggle("Note when your lane opponent finishes an item", isOn: $settings.enemyItemNotes)
             } header: {
                 Text("In-game HUD")
             } footer: {
-                Text("A narrow column on the left edge of the screen. Gold Diff and Next Item sit in a second tile underneath.")
+                Text("A narrow column on the left edge of the screen. Gold Diff and Next Item sit in a second tile underneath. The item note shows in the tile's header for 20 seconds, on Summoner's Rift.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
@@ -377,15 +402,15 @@ struct OverlaySettings: View {
                     HStack {
                         Text("Mark a Dragon or Baron kill")
                         Spacer()
-                        KeycapRow(keys: ["⌃", "⇧", "D"])
-                        KeycapRow(keys: ["⌃", "⇧", "N"])
+                        KeycapRow(keys: settings.binding(.dragon).keys)
+                        KeycapRow(keys: settings.binding(.baron).keys)
                     }
                 }
                 Toggle(isOn: $settings.bookmarkHotkey) {
                     HStack {
                         Text("Mark a moment on the timeline")
                         Spacer()
-                        KeycapRow(keys: ["⌃", "⇧", "B"])
+                        KeycapRow(keys: settings.binding(.bookmark).keys)
                     }
                 }
             } header: {
@@ -447,13 +472,44 @@ struct OverlaySettings: View {
                     HStack {
                         Text("Copy them again with a shortcut")
                         Spacer()
-                        KeycapRow(keys: ["⌃", "⇧", "C"])
+                        KeycapRow(keys: settings.binding(.copyTimers).keys)
                     }
                 }
             } header: {
                 Text("Spell timers for team chat")
             } footer: {
                 Text("When you mark an enemy spell, the spells still down and the game time each is back go on the clipboard, like “Yasuo Flash 12:35, Zed Ignite 14:02”. Open chat in game and paste. A spell that comes back drops off, and the line leaves the clipboard when the game ends. Marking a spell replaces what was on the clipboard; anything you copy afterwards is left alone. The shortcut only works during a game.")
+                    .foregroundStyle(Palette.secondaryLabel)
+            }
+
+            Section {
+                ForEach(HotkeyAction.allCases) { action in
+                    LabeledContent(action.title) {
+                        Button {
+                            if recordingAction == action { stopRecording() } else { recordShortcut(action) }
+                        } label: {
+                            if recordingAction == action {
+                                Text("Press the new keys…")
+                            } else {
+                                KeycapRow(keys: settings.binding(action).keys)
+                            }
+                        }
+                        .help("Click, then press the new keys")
+                    }
+                }
+                if let shortcutNote {
+                    Label(shortcutNote, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Palette.caution)
+                }
+                if !settings.hotkeys.isEmpty {
+                    Button("Reset to Defaults") {
+                        stopRecording()
+                        settings.hotkeys = [:]
+                    }
+                }
+            } header: {
+                Text("Shortcuts")
+            } footer: {
+                Text("Click a shortcut, then press the new keys with ⌃, ⌥ or ⌘ held. Esc cancels. They work while League is in front and are taken away from the game, so pick keys you don't use there. All but the first two are only held during a game.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
@@ -510,23 +566,50 @@ struct OverlaySettings: View {
         }
     }
 
+    /// Waits for the keys of a shortcut. Our own shortcuts are let go meanwhile, so that pressing one of them
+    /// reaches this recorder (and can be refused as taken) rather than doing what it does.
+    private func recordShortcut(_ action: HotkeyAction) {
+        stopRecording()
+        recordingAction = action
+        HotKeys.shared.setSuspended(true)
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let binding = HotkeyBinding(event: event)
+            if binding.keyCode == HotkeyBinding.escapeKeyCode, !binding.hasModifiers {
+                stopRecording()
+            } else if !binding.isUsable {
+                shortcutNote = "Hold ⌃, ⌥ or ⌘ with the key: \(binding.label) alone is something you type."
+            } else if let other = HotkeyBindings.conflict(binding, for: action, current: settings.binding) {
+                shortcutNote = "\(binding.label) is already “\(other.title)”."
+            } else {
+                settings.setBinding(binding, for: action)
+                stopRecording()
+            }
+            return nil
+        }
+    }
+
     private func stopRecording() {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         recordingKey = false
+        recordingAction = nil
+        shortcutNote = nil
+        HotKeys.shared.setSuspended(false)
     }
 }
 
 struct PrivacySettings: View {
     private let rows: [(String, String, String)] = [
         ("desktopcomputer", "Player data", "Read from your League client on this Mac, including your friends list, only to spot duo partners in your games. Your client credentials never leave it."),
-        ("hexagon", "TFT comps", "OP.GG's public comps and item recipes, and Riot's names and icons, loaded when you open TFT Comps. The same for everyone: nothing about you is sent, and no TFT game is read."),
+        ("hexagon", "TFT comps", "OP.GG's public comps and item recipes, and Riot's names and icons, loaded when you open TFT Comps. Opening a unit or an item there asks OP.GG for its item statistics, which sends that unit's or item's id. The same for everyone: nothing about you is sent, and no TFT game is read."),
         ("globe", "Builds and opponents", "From OP.GG's public API. Champion names, roles, game mode and your rank tier. For top players' builds, the region you pick in Settings and the Riot IDs of the players on OP.GG's public champion leaderboard (nobody from your games). The Riot ID and region you search, only when you look a player up without League running."),
         ("photo.on.rectangle", "Icons and game data", "From Riot's Data Dragon, plus a few rune icons from CommunityDragon."),
         ("square.and.pencil", "Changes to your client", "Its own \"Lanewise: <champion>\" rune page and item set, and your summoner spells, when you lock in (each has its own switch); the rune page when you click Apply to Client; a top player's build as its own rune page and item set (or just the item set) when you click \"Use these runes and items\"; and accepting a match when auto-accept is on. Your other pages and sets are never touched. No accounts, no tracking."),
         ("internaldrive", "Game timelines and results", "Game timelines and your recent results (for the session and Progress) are stored on this Mac, never sent anywhere. The last 50 timelines and 300 results are kept; turn timelines off in General settings."),
         ("bubble.left", "Discord status", "Off unless you turn it on; sent only to the Discord app on this Mac."),
         ("arrow.down.circle", "Updates", "Lanewise asks GitHub for its latest release, once a day at most (turn that off in General settings), and downloads a new version from there only when you click Update. Nothing about you or your games is sent."),
+        ("doc.on.clipboard", "Your clipboard", "Written when you mark an enemy spell (the timers for team chat, unless you turn that off) and when you click a Copy button. Read only when you click Paste Lobby in Player Lookup, to find the Riot IDs in what you copied from the lobby's chat; nothing else on it is kept or sent."),
+        ("stethoscope", "Diagnostics", "Copy Diagnostics puts a description of your screens, windows and settings on the clipboard, and nowhere else. It has no Riot ID and no player names in it."),
     ]
 
     var body: some View {
@@ -550,6 +633,19 @@ struct PrivacySettings: View {
 
 struct ReleaseNotesView: View {
     private let releases: [(String, [String])] = [
+        ("1.6", [
+            "TFT units and items: TFT Comps has two new lists. Units shows the item builds each unit ends games with most and the single items it holds most; Items shows what each item does, what it is built from and which units hold it most. Click a unit or an item on a comp to get there",
+            "Search TFT Comps by comp, unit or trait",
+            "Champion pages: Best against (who the champion beats most) and Best partners (who it wins most with, role by role)",
+            "Your own shortcuts: change any of Lanewise's hotkeys in Settings → Overlay → Shortcuts",
+            "Void Grubs and Rift Herald join the objective timers",
+            "Enemy item notes: a short note in the HUD when your lane opponent finishes an item (turn it off in Settings → Overlay)",
+            "Paste Lobby: a button in Player Lookup that reads the champ select chat straight from the clipboard, every line of it",
+            "The LP graph shows where a ranked game is missing (one played while Lanewise wasn't running) as a dashed stretch instead of drawing through it",
+            "Safer updates: if a new version can't open on this Mac, Lanewise puts the one you had back and says so",
+            "Copy Diagnostics (Help menu, the menu bar icon, Settings → General): a plain-text picture of what Lanewise sees, to paste when something isn't working. No Riot ID, no player names, nothing about your games",
+            "Fixes from a review of everything added since 1.3: taking back a spell mark no longer overwrites your clipboard, a dropped connection mid-game keeps the chat line, a skill point taken ahead of the usual order is counted, the LP graph starts from your rank after the game and keeps two accounts apart, every favourite shows, one pasted chat line finds its player, and TFT Comps asks again for what didn't load",
+        ]),
         ("1.5", [
             "TFT Comps: a new screen with OP.GG's meta comps for Teamfight Tactics. Each comp shows its board with where every unit stands, the boards on the way there (around level 5 and 7), the items for each carry and the order to give them, and its traits",
             "TFT item recipes: the sheet of what two components make, with what each item does",

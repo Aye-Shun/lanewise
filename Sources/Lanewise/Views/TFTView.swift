@@ -1,50 +1,178 @@
 import SwiftUI
 
-/// TFT Comps: OP.GG's meta comps for Teamfight Tactics on the left, and the chosen comp's board, units, items and
-/// traits on the right, with the item recipe sheet underneath. A reference to read before and between games: it is
-/// the same for everyone, it never reads a TFT game, and it gives no advice during one.
+/// TFT Comps: three lists on the left (OP.GG's meta comps, the set's units, the items) with a search field, and the
+/// chosen comp's board, the chosen unit's item builds or the chosen item's holders on the right. A reference to read
+/// before and between games: it is the same for everyone, it never reads a TFT game, and it gives no advice during one.
 struct TFTView: View {
     @Environment(Navigation.self) private var navigation
     private let store = TFTStore.shared
 
     static let listWidth: CGFloat = 320
+    /// How often an open screen asks again for what didn't arrive.
+    private static let retries = 5
 
     var body: some View {
         HStack(spacing: 0) {
-            list.frame(width: Self.listWidth)
+            VStack(spacing: 0) {
+                tabs
+                searchField
+                caption
+                Rectangle().fill(Palette.separator).frame(height: 1)
+                list
+            }
+            .frame(width: Self.listWidth)
             Rectangle().fill(Palette.separator).frame(width: 1)
             page.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .task { await store.ensure() }
+        .task {
+            await store.ensure()
+            // Something didn't arrive (the recipes, one of Riot's files): ask again while the screen is open.
+            var tries = 0
+            while !store.isComplete, tries < Self.retries, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(TFTStore.retryAfter + 5))
+                if Task.isCancelled { break }
+                tries += 1
+                await store.ensure()
+            }
+        }
+        .onChange(of: navigation.tftTab) { _, _ in navigation.tftQuery = "" }
     }
 
-    private var decks: [TFTDeck] { store.decks?.value ?? [] }
+    // MARK: - What the lists hold
 
-    /// The comp that's open: the one clicked, or the first of the list.
-    private var current: TFTDeck? {
-        decks.first { $0.id == navigation.selectedDeck } ?? decks.first
+    private var decks: [TFTDeck] { store.decks?.value ?? [] }
+    private var shownDecks: [TFTDeck] { TFTSearch.decks(decks, query: navigation.tftQuery, statics: store.statics) }
+
+    private var units: [TFTStatic.Unit] { store.statics.units }
+    private var shownUnits: [TFTStatic.Unit] {
+        let words = TFTSearch.terms(navigation.tftQuery)
+        return words.isEmpty ? units : units.filter { TFTSearch.matches($0.name, words) }
+    }
+
+    private var items: [TFTItem] { store.recipes?.value?.catalog ?? [] }
+    private var shownItems: [TFTItem] {
+        let words = TFTSearch.terms(navigation.tftQuery)
+        return words.isEmpty ? items : items.filter { TFTSearch.matches($0.name, words) }
+    }
+
+    /// The comp that's open: the one clicked, or the top of the list (of a search's matches).
+    private var currentDeck: TFTDeck? {
+        decks.first { $0.id == navigation.selectedDeck } ?? shownDecks.first ?? decks.first
+    }
+
+    /// The unit that's open. One opened from a comp that Riot's file doesn't list still gets its page.
+    private var currentUnit: TFTStatic.Unit? {
+        if let key = navigation.selectedTFTUnit {
+            return units.first { $0.id == key }
+                ?? TFTStatic.Unit(id: key, name: store.statics.championName(key), cost: store.statics.champions[key]?.cost ?? 0)
+        }
+        return shownUnits.first ?? units.first
+    }
+
+    private var currentItem: String? {
+        navigation.selectedTFTItem ?? shownItems.first?.id ?? items.first?.id
     }
 
     // MARK: - List
 
-    @ViewBuilder private var list: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Meta comps").font(.system(size: 13, weight: .semibold))
-                Spacer()
-                if let games = store.sampleGames {
-                    Text("\(Format.compact(games)) games").font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.secondaryLabel)
-                }
+    private var tabs: some View {
+        @Bindable var navigation = navigation
+        return Picker("List", selection: $navigation.tftTab) {
+            ForEach(TFTTab.allCases) { tab in
+                Text(tab.title).tag(tab)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            Rectangle().fill(Palette.separator).frame(height: 1)
-            switch store.decks {
-            case .loaded(let decks)? where !decks.isEmpty:
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+    }
+
+    private var searchPrompt: String {
+        switch navigation.tftTab {
+        case .comps: "Search comps, units or traits"
+        case .units: "Search units"
+        case .items: "Search items"
+        }
+    }
+
+    private var searchField: some View {
+        @Bindable var navigation = navigation
+        return HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Palette.secondaryLabel)
+            TextField(searchPrompt, text: $navigation.tftQuery)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .onSubmit { openFirstMatch() }
+            if !navigation.tftQuery.isEmpty {
+                Button {
+                    navigation.tftQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Palette.secondaryLabel)
+                }
+                .buttonStyle(.plain)
+                .help("Clear the search")
+                .accessibilityLabel("Clear the search")
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(Palette.group, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .padding(.horizontal, 12)
+    }
+
+    /// Return in the search field opens the first match.
+    private func openFirstMatch() {
+        switch navigation.tftTab {
+        case .comps: if let deck = shownDecks.first { navigation.selectedDeck = deck.id }
+        case .units: if let unit = shownUnits.first { navigation.selectedTFTUnit = unit.id }
+        case .items: if let item = shownItems.first { navigation.selectedTFTItem = item.id }
+        }
+    }
+
+    /// "12 of 31 comps" on the left, and for the comps the games behind OP.GG's numbers on the right.
+    private var caption: some View {
+        let searching = !TFTSearch.terms(navigation.tftQuery).isEmpty
+        let counts: (shown: Int, all: Int, noun: String)
+        switch navigation.tftTab {
+        case .comps: counts = (shownDecks.count, decks.count, "comps")
+        case .units: counts = (shownUnits.count, units.count, "units")
+        case .items: counts = (shownItems.count, items.count, "items")
+        }
+        return HStack {
+            Text(searching ? "\(counts.shown) of \(counts.all) \(counts.noun)" : "\(counts.all) \(counts.noun)")
+            Spacer()
+            if navigation.tftTab == .comps, let games = store.sampleGames {
+                Text("\(Format.compact(games)) games")
+            }
+        }
+        .font(.system(size: 11))
+        .monospacedDigit()
+        .foregroundStyle(Palette.secondaryLabel)
+        .padding(.horizontal, 12)
+        .frame(height: 28)
+    }
+
+    @ViewBuilder private var list: some View {
+        switch navigation.tftTab {
+        case .comps: compList
+        case .units: unitList
+        case .items: itemList
+        }
+    }
+
+    @ViewBuilder private var compList: some View {
+        switch store.decks {
+        case .loaded(let all)? where !all.isEmpty:
+            let shown = shownDecks
+            if shown.isEmpty {
+                noMatch("No comp has “\(typed)” in its name, its units or its traits.")
+            } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(decks.enumerated()), id: \.element.id) { index, deck in
-                            TFTDeckRow(deck: deck, statics: store.statics, selected: deck.id == current?.id)
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { index, deck in
+                            TFTDeckRow(deck: deck, statics: store.statics, selected: deck.id == currentDeck?.id)
                                 .background(index.isMultiple(of: 2) ? Color.clear : Palette.groupAlt.opacity(0.5))
                                 .contentShape(Rectangle())
                                 .onTapGesture { navigation.selectedDeck = deck.id }
@@ -53,26 +181,116 @@ struct TFTView: View {
                     }
                     .padding(.bottom, 8)
                 }
-            case .failed(let message)?:
-                note(message, symbol: "exclamationmark.circle")
-            case .loaded?:
-                note("OP.GG lists no comps right now.", symbol: "exclamationmark.circle")
-            default:
-                VStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Loading comps…").font(.system(size: 12)).foregroundStyle(Palette.secondaryLabel)
+            }
+        case .failed(let message)?:
+            note(message, symbol: "exclamationmark.circle")
+        case .loaded?:
+            note("OP.GG lists no comps right now.", symbol: "exclamationmark.circle")
+        default:
+            loading("Loading comps…")
+        }
+    }
+
+    @ViewBuilder private var unitList: some View {
+        if units.isEmpty {
+            if store.isLoading {
+                loading("Loading units…")
+            } else {
+                note("Riot's list of units couldn't be loaded.", symbol: "exclamationmark.circle")
+            }
+        } else {
+            let shown = shownUnits
+            if shown.isEmpty {
+                noMatch("No unit is called “\(typed)”.")
+            } else {
+                let costs: [Int] = Array(Set(shown.map(\.cost))).sorted()
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(costs, id: \.self) { cost in
+                            sectionTitle("\(cost) cost", color: TFTStyle.cost(cost))
+                            ForEach(shown.filter { $0.cost == cost }) { unit in
+                                TFTUnitRow(unit: unit, statics: store.statics, selected: unit.id == currentUnit?.id)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { navigation.selectedTFTUnit = unit.id }
+                                    .accessibilityAddTraits(.isButton)
+                            }
+                        }
+                    }
+                    .padding(.bottom, 8)
                 }
-                .padding(24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
+    }
+
+    @ViewBuilder private var itemList: some View {
+        switch store.recipes {
+        case .loaded?:
+            let shown = shownItems
+            if shown.isEmpty {
+                noMatch(items.isEmpty ? "OP.GG lists no items right now." : "No item is called “\(typed)”.")
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(TFTItemCategory.allCases) { category in
+                            let group = shown.filter { $0.category == category }
+                            if !group.isEmpty {
+                                sectionTitle(category.title, color: Palette.secondaryLabel)
+                                ForEach(group) { item in
+                                    TFTItemRow(item: item, statics: store.statics, selected: item.id == currentItem)
+                                        .contentShape(Rectangle())
+                                        .onTapGesture { navigation.selectedTFTItem = item.id }
+                                        .accessibilityAddTraits(.isButton)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.bottom, 8)
+                }
+            }
+        case .failed(let message)?:
+            note(message, symbol: "exclamationmark.circle")
+        default:
+            loading("Loading items…")
+        }
+    }
+
+    private var typed: String { navigation.tftQuery.trimmingCharacters(in: .whitespaces) }
+
+    private func sectionTitle(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func loading(_ text: String) -> some View {
+        VStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(text).font(.system(size: 12)).foregroundStyle(Palette.secondaryLabel)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func noMatch(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.secondaryLabel)
+            .multilineTextAlignment(.center)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private func note(_ text: String, symbol: String) -> some View {
         VStack(spacing: 8) {
             Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(Palette.secondaryLabel)
             Text(text).font(.system(size: 12)).foregroundStyle(Palette.secondaryLabel).multilineTextAlignment(.center)
-            Button("Try Again") { Task { await store.ensure() } }.controlSize(.small)
+            // Asks now, whatever the wait after a failed load.
+            Button("Try Again") { Task { await store.ensure(force: true) } }.controlSize(.small)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -81,16 +299,35 @@ struct TFTView: View {
     // MARK: - Page
 
     @ViewBuilder private var page: some View {
-        if let deck = current {
-            TFTDeckPage(deck: deck, statics: store.statics, recipes: store.recipes?.value)
-                // A different comp starts at the top, on its final board.
-                .id(deck.id)
-        } else if case .failed? = store.decks {
-            ContentUnavailableView("Comps Unavailable", systemImage: "hexagon",
-                                   description: Text("OP.GG's TFT comps couldn't be loaded. Lanewise tries again in a moment."))
-        } else {
-            ContentUnavailableView("TFT Comps", systemImage: "hexagon",
-                                   description: Text("Boards, items and traits of the comps that are doing well, from OP.GG."))
+        switch navigation.tftTab {
+        case .comps:
+            if let deck = currentDeck {
+                TFTDeckPage(deck: deck, statics: store.statics, recipes: store.recipes?.value)
+                    // A different comp starts at the top, on its final board.
+                    .id(deck.id)
+            } else if case .failed? = store.decks {
+                ContentUnavailableView("Comps Unavailable", systemImage: "hexagon",
+                                       description: Text("OP.GG's TFT comps couldn't be loaded. Lanewise tries again in a moment."))
+            } else {
+                ContentUnavailableView("TFT Comps", systemImage: "hexagon",
+                                       description: Text("Boards, items and traits of the comps that are doing well, from OP.GG."))
+            }
+        case .units:
+            if let unit = currentUnit {
+                TFTUnitPage(unit: unit, statics: store.statics, recipes: store.recipes?.value, decks: decks)
+                    .id(unit.id)
+            } else {
+                ContentUnavailableView("Units", systemImage: "hexagon",
+                                       description: Text("The items each unit ends games with most, from OP.GG."))
+            }
+        case .items:
+            if let item = currentItem {
+                TFTItemPage(id: item, entry: store.recipes?.value?.entry(item), statics: store.statics, recipes: store.recipes?.value, decks: decks)
+                    .id(item)
+            } else {
+                ContentUnavailableView("Items", systemImage: "hexagon",
+                                       description: Text("What each item does, what it is built from and which units hold it most, from OP.GG."))
+            }
         }
     }
 }
@@ -158,7 +395,7 @@ enum TFTStyle {
 }
 
 /// "OP", "S", "A": OP.GG's tier for a comp, as a small tag.
-private struct TFTTierTag: View {
+struct TFTTierTag: View {
     let tier: String?
 
     var body: some View {
@@ -172,7 +409,7 @@ private struct TFTTierTag: View {
 }
 
 /// A unit's portrait in a hex, ringed in its cost colour.
-private struct TFTUnitIcon: View {
+struct TFTUnitIcon: View {
     let key: String
     let statics: TFTStatic
     var size: CGFloat = 30
@@ -186,7 +423,7 @@ private struct TFTUnitIcon: View {
     }
 }
 
-private struct TFTItemIcon: View {
+struct TFTItemIcon: View {
     let key: String
     let statics: TFTStatic
     var size: CGFloat = 24
@@ -232,6 +469,7 @@ private struct TFTDeckRow: View {
 // MARK: - A comp's page
 
 private struct TFTDeckPage: View {
+    @Environment(Navigation.self) private var navigation
     let deck: TFTDeck
     let statics: TFTStatic
     let recipes: TFTRecipes?
@@ -316,7 +554,8 @@ private struct TFTDeckPage: View {
     }
 
     private func unitsSection(_ board: TFTBoard) -> some View {
-        InsetSection("Units and items", trailing: "\(board.units.count) units") {
+        InsetSection("Units and items", trailing: "\(board.units.count) units",
+                     footer: "Click a unit for the items it is given most, or an item for the units that hold it most.") {
             ForEach(Array(board.unitsByImportance.enumerated()), id: \.element.id) { index, unit in
                 if index > 0 { RowDivider(inset: 52) }
                 InsetRow(minHeight: 46) {
@@ -329,11 +568,16 @@ private struct TFTDeckPage: View {
                     HStack(spacing: 5) {
                         ForEach(Array(unit.items.enumerated()), id: \.offset) { _, item in
                             TFTItemIcon(key: item, statics: statics, size: 28, detail: recipes?.descriptions[item])
+                                .onTapGesture { navigation.showTFTItem(item) }
                         }
                     }
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.tertiaryLabel)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { navigation.showTFTUnit(unit.key) }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(Self.spoken(unit, statics))
+                .accessibilityAddTraits(.isButton)
             }
         }
     }
