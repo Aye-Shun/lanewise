@@ -245,7 +245,7 @@ final class GameMonitor {
     /// Writes the popular rune page to the client. Called only after the user confirms.
     func applyRunes(_ page: OPRunePage, championName: String) async throws {
         guard let client else { throw LocalAPIError.noData }
-        try await RunePageWriter(client: client).apply(page, championName: championName)
+        try await runePageWriter(client).apply(page, championName: championName)
     }
 
     /// Writes a champion's common build into the in-game shop as Lanewise's item set (it replaces the one Lanewise
@@ -263,15 +263,32 @@ final class GameMonitor {
             if runePageSlotMissing { runePageSlotMissing = false }
             return
         }
-        let missing = !(await RunePageWriter(client: client).hasRoom())
+        let missing = !(await runePageWriter(client).hasRoom())
         // Champ select may have ended while the client answered.
         let stillThere = phase == .champSelect && status == .connected
         if runePageSlotMissing != (missing && stillThere) { runePageSlotMissing = missing && stillThere }
     }
 
+    /// The writer for the rune page, with the player's say on what happens when League has no free slot.
+    func runePageWriter(_ client: LCUClient) -> RunePageWriter {
+        RunePageWriter(client: client, takesOverWhenFull: AppSettings.shared.replaceRunePageWhenFull)
+    }
+
+    /// The player let Lanewise's page take the place of one of theirs (the button in Draft's warning): the warning
+    /// goes, and a lock-in import that was refused for want of a slot runs again.
+    func runePageTakeoverAllowed() async {
+        await checkRunePageSlot()
+        if case .failed = loadoutImport, let champion = importedChampion { await importLoadout(for: champion) }
+    }
+
     /// Snapshots only: shows the warning without a client.
     func previewRunePageSlotMissing(_ missing: Bool) {
         runePageSlotMissing = missing
+    }
+
+    /// Diagnostics only: moves to `phase` the way a poll of the client does.
+    func previewPhase(_ phase: GamePhase) {
+        setPhase(phase)
     }
 
     func insight(for slot: PlayerSlot) -> PlayerInsight? {
@@ -522,6 +539,9 @@ final class GameMonitor {
         }
         phase = newPhase
         if newPhase == .champSelect {
+            // The last game's teams stay up after it ends (Players says "Last game"). A new champ select is the next
+            // game: left there, they would be shown as its loading screen.
+            lobby = nil
             champSelect = []
             enemyChampSelect = []
             importedChampion = nil
@@ -639,7 +659,7 @@ final class GameMonitor {
         if superseded { return }
         if settings.autoImportRunes, let page = meta.runes, page.isComplete {
             do {
-                try await RunePageWriter(client: client).apply(page, championName: info.name)
+                try await runePageWriter(client).apply(page, championName: info.name)
                 parts.append("runes")
             } catch {
                 problems.append("Runes: \(error.localizedDescription)")
@@ -834,15 +854,33 @@ final class GameMonitor {
         return puuid
     }
 
+    /// How long to wait before each try at a profile. The client is at its busiest while a game loads, which is when
+    /// ten players are asked about at once: a request it drops is made again, a little later each time.
+    static let profileRetryWaits = [0, 3, 6, 12]
+
     private func ensureProfile(_ puuid: String) {
         guard profiles[puuid] == nil, let client else { return }
         profiles[puuid] = .loading
         Task {
-            do {
-                profiles[puuid] = .loaded(try await ProfileLoader(client: client).load(puuid: puuid))
-            } catch {
-                profiles[puuid] = .failed(error.localizedDescription)
+            let loader = ProfileLoader(client: client)
+            var profile: PlayerProfile?
+            var failure = ""
+            for wait in Self.profileRetryWaits {
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                guard self.client === client else { return }
+                if let known = profile {
+                    // Only the match history is still missing. (Refreshed by hand meanwhile: that load owns the row.)
+                    guard case .loaded(let shown)? = profiles[puuid], !shown.historyLoaded else { return }
+                    if let matches = await loader.loadHistory(puuid: puuid) { profile = known.withHistory(matches) }
+                } else {
+                    do { profile = try await loader.load(puuid: puuid) } catch { failure = error.localizedDescription }
+                }
+                if let profile {
+                    profiles[puuid] = .loaded(profile)
+                    if profile.historyLoaded { return }
+                }
             }
+            if profile == nil { profiles[puuid] = .failed(failure) }
         }
     }
 

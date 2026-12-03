@@ -31,8 +31,18 @@ struct ProfileLoader {
             solo: Self.rank(ranked, queue: "RANKED_SOLO_5x5"),
             flex: Self.rank(ranked, queue: "RANKED_FLEX_SR"),
             matches: Self.summaries(from: history, puuid: puuid),
-            mastery: mastery
+            mastery: mastery,
+            historyLoaded: history != nil
         )
+    }
+
+    /// The match history alone, for a profile whose history request failed. nil when it fails again.
+    func loadHistory(puuid: String) async -> [MatchSummary]? {
+        let history = await client.fetch(
+            "/lol-match-history/v1/products/lol/\(puuid)/matches?begIndex=0&endIndex=\(historyCount - 1)",
+            as: LCUMatchHistory.self
+        )
+        return history.map { Self.summaries(from: $0, puuid: puuid) }
     }
 
     /// The mastery endpoint has moved between client versions; try the current one, then the older one.

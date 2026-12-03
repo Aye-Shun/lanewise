@@ -217,6 +217,7 @@ struct GeneralSettings: View {
 
             Section {
                 Toggle("Import runes", isOn: $settings.autoImportRunes)
+                Toggle("Replace one of my rune pages when none is free", isOn: $settings.replaceRunePageWhenFull)
                 Toggle("Import the item build into the shop", isOn: $settings.importItemSets)
                 Toggle("Set summoner spells", isOn: $settings.importSpells)
                 if settings.importSpells {
@@ -229,7 +230,7 @@ struct GeneralSettings: View {
             } header: {
                 Text("When you lock in a champion")
             } footer: {
-                Text("Lanewise uses the common setup for your champion and role. It only creates or replaces its own \"Lanewise: <champion>\" rune page and item set, and sets your summoner spells; your other pages and sets are never changed. In ARAM it follows rerolls and swaps.")
+                Text("Lanewise uses the common setup for your champion and role. It only creates or replaces its own \"Lanewise: <champion>\" rune page and item set, and sets your summoner spells; your other pages and sets are never changed. The one exception is yours to turn on: when League has no free rune page slot, Lanewise's page can take the place of the page you have selected (your first page, if a preset is selected). That happens once, after which Lanewise reuses its own page. In ARAM it follows rerolls and swaps.")
                     .foregroundStyle(Palette.secondaryLabel)
             }
 
@@ -631,6 +632,11 @@ struct ReleaseNotesView: View {
         ("1.6.1", [
             "Spell Timers shows the game time each marked spell is back, under the enemy's name, so you can type it to your team",
             "The copied timers were never going to paste into League's chat: the game ignores text copied outside it. Lanewise no longer says they will; the copy is for Discord or another app",
+            "Players no longer keeps your last game's teams up through the next champ select",
+            "Rune import replaces Lanewise's page on whichever account you are signed in to, and checks that League selected it",
+            "No free rune page slot? Draft now has Replace Selected Page, so Lanewise's page takes the place of yours (only if you say so, and only once)",
+            "Other players no longer show a 100% solo win rate: League gives their wins but not their losses, so Lanewise shows their wins, and the Lanes tile shows the win rate over their recent games",
+            "A match history that failed to load is asked for again, and says Couldn't load instead of No games",
         ]),
         ("1.6", [
             "TFT units and items: TFT Comps has two new lists. Units shows the item builds each unit ends games with most and the single items it holds most; Items shows what each item does, what it is built from and which units hold it most. Click a unit or an item on a comp to get there",

@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Lanes
 
 /// One row per lane: your player on the left (ally ring), their opponent on the right (enemy
-/// ring), rank and season win rate, notes, premade marks, and the lane's item-gold difference.
+/// ring), rank and win rate over their recent games, notes, premade marks, and the lane's item-gold difference.
 struct LanesPanel: View {
     @Environment(GameMonitor.self) private var monitor
     @Environment(MetaStore.self) private var store
@@ -127,7 +127,10 @@ struct LanePlayerCell: View {
             }
             if let rank = insight?.profile.solo ?? nil, rank.isRanked {
                 Text(rank.shortTitle).sfont(12, .semibold).foregroundStyle(Palette.tier(rank.tier))
-                RatedPercent(value: rank.winrate, games: rank.games, size: 12)
+                // Their recent games (the Players table's "Last 20"): League gives nobody else's losses for the season.
+                if let recent = insight?.recent, recent.games > 0 {
+                    RatedPercent(value: recent.winrate, games: recent.games, size: 12)
+                }
             } else if insight != nil {
                 Text("Unranked").sfont(12).foregroundStyle(Palette.secondaryLabel)
             } else if slot?.puuid != nil {

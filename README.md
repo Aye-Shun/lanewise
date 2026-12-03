@@ -49,14 +49,19 @@ If the new version can't open on this Mac, the one you had is put back and Lanew
 
 When you lock in a champion, Lanewise sets up the common loadout for that champion and role:
 
-- **Runes:** creates or replaces its own "Lanewise: *champion*" rune page and selects it
+- **Runes:** replaces the rune pages it made (the ones named "Lanewise: …") with one for this champion,
+  and checks that League selected it
 - **Item build:** adds a "Lanewise: *champion*" item set to the in-game shop (starter, core, boots and
   options for items 4 to 6)
 - **Summoner spells:** sets the two common spells, keeping Flash on the key you choose (D or F)
 
 Each part has its own switch in Settings. In ARAM it follows rerolls and swaps. Your own rune pages
-and item sets are never changed. If every rune page slot in League is taken, Draft says so as champ select
-starts, while there is still time to delete one.
+and item sets are never changed, with one exception that is yours to turn on. If every rune page slot in
+League is taken, Draft says so as champ select starts, while there is still time to delete one, or to click
+*Replace Selected Page*: Lanewise's page then takes the place of the page you have selected (your first
+page, if one of League's presets is selected). That happens once; afterwards Lanewise reuses its own page.
+The switch is *Replace one of my rune pages when none is free* in Settings, and it is off until you turn it
+on.
 
 The **Draft** screen also shows the rune page (with a manual *Apply to Client*), spells, skill order,
 the common build, a scouting table for your team and enemy picks as they lock in. On Summoner's Rift
@@ -115,8 +120,8 @@ left alone.
 
 ### Lanes tile
 
-At the loading screen, the **Lanes** tile shows each lane's two players side by side: rank, season
-win rate, notes such as win or loss streaks, first time on a champion or a possible smurf, and
+At the loading screen, the **Lanes** tile shows each lane's two players side by side: rank, win rate
+over their recent games, notes such as win or loss streaks, first time on a champion or a possible smurf, and
 premade groups. In game it comes back while Tab is held, with each enemy's keystone and secondary rune
 tree (public once the game loads), with a ! on the keystone when it isn't the one most players of that
 champion take. Before the game starts, a line under the lanes shows your lane matchup.
@@ -252,7 +257,8 @@ your games went, and it goes nowhere unless you paste it somewhere.
 | [GitHub](https://github.com/Aye-Shun/lanewise/releases) | Updates. Lanewise asks GitHub for this repository's latest release, once a day at most and never during a game or champ select (Settings → General → *Check for updates automatically*), and downloads `Lanewise.zip` from that release only when you click Update. A notification says when a newer version is out, once per version. Nothing about you or your games is sent. |
 
 **What Lanewise changes in the client**, each only when its setting is on: its own "Lanewise: *champion*"
-rune page and item set, and your summoner spells, when you lock in (or the rune page when you click
+rune page and item set (and one of your rune pages, only if you turned on *Replace one of my rune pages
+when none is free* and League has no free slot), and your summoner spells, when you lock in (or the rune page when you click
 *Apply to Client*, the item set when you click *Add to Shop*, or a top player's runes and items when you click
 *Use these runes and items*); and accepting
 a match when auto-accept is on. It never sends your client

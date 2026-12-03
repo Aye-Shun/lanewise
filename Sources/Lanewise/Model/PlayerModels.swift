@@ -26,8 +26,11 @@ struct RankInfo: Hashable {
     let losses: Int
 
     var isRanked: Bool { !["", "NONE", "UNRANKED"].contains(tier) }
+    /// The League client gives another player's ranked wins but not their losses (it sends 0), so a record with wins
+    /// and no losses is one whose losses aren't known: it has no win rate. (Your own account, and OP.GG, give both.)
+    var lossesKnown: Bool { losses > 0 || wins == 0 }
     var games: Int { wins + losses }
-    var winrate: Double? { games > 0 ? Double(wins) / Double(games) : nil }
+    var winrate: Double? { lossesKnown && games > 0 ? Double(wins) / Double(games) : nil }
 
     private var isApex: Bool { ["MASTER", "GRANDMASTER", "CHALLENGER"].contains(tier) }
 
@@ -65,6 +68,14 @@ struct PlayerProfile {
     let matches: [MatchSummary]
     /// nil when the client didn't expose mastery for this player.
     let mastery: [Int: MasteryInfo]?
+    /// False when the request for the match history failed: `matches` is empty then because nothing is known, not
+    /// because the player has no games.
+    var historyLoaded = true
+
+    /// The same profile with a match history that arrived later.
+    func withHistory(_ matches: [MatchSummary]) -> PlayerProfile {
+        PlayerProfile(puuid: puuid, summoner: summoner, solo: solo, flex: flex, matches: matches, mastery: mastery)
+    }
 
     var riotID: String? { summoner?.riotID }
     var level: Int? { summoner?.summonerLevel }
@@ -181,9 +192,14 @@ struct PlayerInsight {
             tags.append(PlayerTag(text: "High KDA", symbol: "scope", tone: .good))
         }
 
-        if let level = profile.level, level < 60,
-           let solo = profile.solo, solo.games >= 15, let wr = solo.winrate, wr >= 0.65 {
-            tags.append(PlayerTag(text: "Possible smurf", symbol: "eye.trianglebadge.exclamationmark", tone: .warning))
+        if let level = profile.level, level < 60, let solo = profile.solo {
+            // The season's record where it is known; for anyone else the client hides the losses, so their recent
+            // games stand in.
+            let games = solo.lossesKnown ? solo.games : recent.games
+            let rate = solo.lossesKnown ? solo.winrate : recent.winrate
+            if games >= 15, let rate, rate >= 0.65 {
+                tags.append(PlayerTag(text: "Possible smurf", symbol: "eye.trianglebadge.exclamationmark", tone: .warning))
+            }
         }
 
         if let last = profile.matches.first, last.createdAt < Date().addingTimeInterval(-30 * 86_400) {
