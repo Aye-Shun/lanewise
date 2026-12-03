@@ -43,21 +43,12 @@ struct PlayerTable: View {
     private var showsNotes: Bool { width >= 680 }
 
     var body: some View {
-        let ranked = slots.compactMap { monitor.insight(for: $0)?.profile.solo }.filter(\.isRanked)
-        let wins = ranked.reduce(0) { $0 + $1.wins }
-        let games = ranked.reduce(0) { $0 + $1.games }
-
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if let side { Circle().fill(Palette.side(blue: side)).frame(width: 8, height: 8) }
                 Text(title).font(.system(size: 13, weight: .semibold))
                 if isMine { Text("· Your team").font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel) }
                 Spacer()
-                if games > 0 {
-                    Text("Average solo win rate \(Format.percent(Double(wins) / Double(games)))")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Palette.secondaryLabel)
-                }
             }
             .padding(.horizontal, 2)
 
@@ -217,7 +208,8 @@ struct PlayerRow: View {
                     .font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.secondaryLabel)
             }
         } else {
-            valuePlaceholder("No games")
+            // A history League didn't send is not a player without games.
+            valuePlaceholder(insight?.profile.historyLoaded == false ? "Couldn't load" : "No games")
         }
     }
 
@@ -230,7 +222,7 @@ struct PlayerRow: View {
                 } else {
                     Text("—").font(.numeral(13)).foregroundStyle(Palette.tertiaryLabel)
                 }
-                Text([champ.games > 0 ? "\(champ.games) games" : "No games", insight.mastery.map { "M\($0.level)" }]
+                Text([champ.games > 0 ? "\(champ.games) games" : (insight.profile.historyLoaded ? "No games" : nil), insight.mastery.map { "M\($0.level)" }]
                     .compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 11)).foregroundStyle(Palette.secondaryLabel)
             }

@@ -101,7 +101,7 @@ enum DiagnosticsReport {
         lines.append("Updates: \(updateState), last checked \(AppUpdater.shared.lastChecked.map { Format.relative($0) } ?? "never"), can replace itself: \(AppUpdater.installBlocker() == nil ? "yes" : "no")")
         lines.append("Spell timers on the clipboard: \(yes(CooldownTracker.shared.clipboardIsOurs))")
         lines.append("Settings: text size \(String(format: "%.1f", settings.textScale)), opacity \(String(format: "%.2f", settings.overlayOpacity)), shop key toggle \(onOff(settings.showOnShopKey)), "
-            + "copy timers as marked \(onOff(settings.autoCopySpellTimers)), runes on lock-in \(onOff(settings.autoImportRunes)), item set \(onOff(settings.importItemSets)), spells \(onOff(settings.importSpells)), "
+            + "copy timers as marked \(onOff(settings.autoCopySpellTimers)), runes on lock-in \(onOff(settings.autoImportRunes)), replace a rune page when full \(onOff(settings.replaceRunePageWhenFull)), item set \(onOff(settings.importItemSets)), spells \(onOff(settings.importSpells)), "
             + "auto-accept \(onOff(settings.autoAccept)), update check \(onOff(settings.checksForUpdates))")
         return lines
     }

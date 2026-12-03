@@ -553,8 +553,13 @@ struct RankLabel: View {
             if showsDetail, let rank, rank.isRanked {
                 HStack(spacing: 0) {
                     Text("\(queue ?? "Solo") · ").foregroundStyle(Palette.secondaryLabel)
-                    RatedPercent(value: rank.winrate, games: rank.games, size: 11, weight: .regular)
-                    Text(" · \(rank.games) games").foregroundStyle(Palette.secondaryLabel)
+                    if rank.lossesKnown {
+                        RatedPercent(value: rank.winrate, games: rank.games, size: 11, weight: .regular)
+                        Text(" · \(rank.games) games").foregroundStyle(Palette.secondaryLabel)
+                    } else {
+                        // League gives someone else's wins only.
+                        Text("\(rank.wins) wins").foregroundStyle(Palette.secondaryLabel)
+                    }
                 }
                 .font(.system(size: 11))
             }

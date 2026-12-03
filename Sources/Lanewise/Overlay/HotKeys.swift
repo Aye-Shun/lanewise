@@ -99,7 +99,7 @@ final class HotKeys {
     }
 
     /// Marking a moment (⌃⇧B unless changed), a Dragon or Baron kill (⌃⇧D, ⌃⇧N) and copying the enemy spell
-    /// timers for team chat (⌃⇧C). These are system-wide, so they are only held while a game is on and are
+    /// timers (⌃⇧C). These are system-wide, so they are only held while a game is on and are
     /// released at once afterwards.
     func setInGameHotkeys(_ active: Bool) {
         let settings = AppSettings.shared

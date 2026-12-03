@@ -164,8 +164,10 @@ enum DemoData {
             profiles[puuid] = PlayerProfile(
                 puuid: puuid,
                 summoner: summoner,
-                solo: RankInfo(tier: spec.tier, division: spec.division, leaguePoints: spec.lp, wins: spec.wins, losses: spec.losses),
-                flex: index % 3 == 0 ? RankInfo(tier: "GOLD", division: "II", leaguePoints: 20, wins: 14, losses: 11) : nil,
+                // As from the League client: it reports ranked losses for your own account only.
+                solo: RankInfo(tier: spec.tier, division: spec.division, leaguePoints: spec.lp, wins: spec.wins,
+                               losses: index == 2 ? spec.losses : 0),
+                flex: index % 3 == 0 ? RankInfo(tier: "GOLD", division: "II", leaguePoints: 20, wins: 14, losses: 0) : nil,
                 matches: matchesByIndex[index],
                 mastery: mastery
             )

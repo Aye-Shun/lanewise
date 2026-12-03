@@ -847,6 +847,20 @@ extension SnapshotRunner.Delegate {
         check("spell timers down", orderOK,
               "\(down.count) of \(marked) marked spells down at 1:40 (\(CooldownTracker.chatLine(down) ?? "none")), \(later.count) long after")
 
+        // What the tile shows under an enemy's name to type in chat: the game time each marked spell is back, in the
+        // order of their two spells, and nothing once it is back or for an enemy with nothing marked.
+        var typedOK: Bool = false
+        var typed: [String] = []
+        if enemies.count >= 3, let second = DataDragon.shared.spell(live: enemies[0].summonerSpells?.summonerSpellTwo) {
+            tracker.toggle(player: enemies[0], slot: 1, spell: second, now: 130)
+            typed = tracker.backAt(player: enemies[0], now: 140)
+            let lines: [String] = (CooldownTracker.chatLine(tracker.tracked(enemies: [enemies[0]], now: 140)) ?? "").components(separatedBy: ", ")
+            let sameTimes: Bool = Set(lines.compactMap { $0.components(separatedBy: " ").last }) == Set(typed)
+            typedOK = typed.count == 2 && sameTimes && tracker.backAt(player: enemies[0], now: 5000).isEmpty
+                && tracker.backAt(player: enemies[2], now: 140).isEmpty
+        }
+        check("spell timers to type", typedOK, "both spells marked on one enemy read \(typed.joined(separator: " · ")) under the name; nothing once they are back")
+
         // The clipboard follows the timers as they are marked. A pasteboard of its own stands in for the clipboard.
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
@@ -1255,6 +1269,7 @@ extension SnapshotRunner.Delegate {
         }
         skillOrderTest()
         spellTimerChatTest()
+        playerDataTest()
         overlayWindowTest()
         lpHistoryTest()
         lobbyPasteTest()
@@ -1437,6 +1452,81 @@ extension SnapshotRunner.Delegate {
         check("settings", migrated,
               (migrated ? "" : "(reads this Mac's saved panels: Objectives on and Augments off unless you changed them) ")
               + "settingsVersion \(version), panels \(settings.enabledPanels.map(\.rawValue).sorted().joined(separator: ",")), builds from \(settings.buildTier.rawValue)")
+
+        // Last, because it walks the preview out of its game: the teams of a game that ended stay up until the next
+        // champ select starts, and not a moment into it.
+        let monitor = GameMonitor.shared
+        let duringGame: Bool = monitor.lobby != nil
+        monitor.previewPhase(.endOfGame)
+        monitor.previewPhase(.lobby)
+        monitor.previewPhase(.matchmaking)
+        let afterGame: Bool = monitor.lobby != nil && monitor.screen == .game
+        monitor.previewPhase(.champSelect)
+        let nextDraft: Bool = monitor.lobby == nil && monitor.screen != .game
+        check("last game's teams", duringGame && afterGame && nextDraft,
+              "kept after the game and in the queue: \(afterGame); gone when the next champ select starts: \(nextDraft)")
+    }
+
+    /// Diagnostic: what the League client does and doesn't say about other players, and which rune pages are Lanewise's.
+    @MainActor
+    static func playerDataTest() {
+        func check(_ name: String, _ ok: Bool, _ detail: String) { print("\(ok ? "ok  " : "FAIL") \(name): \(detail)") }
+
+        // The client sends another player's ranked wins and 0 for their losses: that is no 100% win rate.
+        let theirs = RankInfo(tier: "EMERALD", division: "II", leaguePoints: 41, wins: 120, losses: 0)
+        let mine = RankInfo(tier: "EMERALD", division: "IV", leaguePoints: 87, wins: 61, losses: 55)
+        let fresh = RankInfo(tier: "", division: "", leaguePoints: 0, wins: 0, losses: 0)
+        let rateOK: Bool = theirs.winrate == nil && !theirs.lossesKnown && mine.lossesKnown && fresh.lossesKnown && fresh.winrate == nil
+            && Format.percent(mine.winrate) == "53%"
+        check("ranked losses not reported", rateOK,
+              "120 wins and no losses reads as \(Format.percent(theirs.winrate)), 61 and 55 as \(Format.percent(mine.winrate))")
+
+        // A low-level account that keeps winning is still noted: by its recent games when the season's losses are hidden.
+        func match(_ index: Int, win: Bool) -> MatchSummary {
+            MatchSummary(gameId: index, teamId: 100, championId: 103, win: win, kills: 5, deaths: 3, assists: 4, cs: 180,
+                         durationSeconds: 1800, queueId: 420, mapId: 11, createdAt: Date().addingTimeInterval(Double(-index) * 3600),
+                         endedInRemake: false)
+        }
+        func insight(level: Int, wins: Int, of games: Int, loaded: Bool = true) -> PlayerInsight {
+            let summoner = LCUSummoner(puuid: "p", gameName: "A", tagLine: "1", summonerLevel: level, profileIconId: 1)
+            let matches: [MatchSummary] = (0..<games).map { match($0, win: $0 < wins) }
+            let profile = PlayerProfile(puuid: "p", summoner: summoner, solo: theirs, flex: nil, matches: matches, mastery: nil,
+                                        historyLoaded: loaded)
+            return PlayerInsight(profile: profile, championId: nil, mapId: 11)
+        }
+        func smurf(_ insight: PlayerInsight) -> Bool { insight.tags.contains { $0.text == "Possible smurf" } }
+        let smurfOK: Bool = smurf(insight(level: 41, wins: 15, of: 20)) && !smurf(insight(level: 41, wins: 10, of: 20))
+            && !smurf(insight(level: 300, wins: 15, of: 20)) && !smurf(insight(level: 41, wins: 0, of: 0))
+        check("possible smurf without a season record", smurfOK, "level 41 winning 15 of the last 20 is noted; 10 of 20, level 300, and no history are not")
+
+        // A history the client didn't send is told apart from a player with no games, and filled in when it arrives.
+        let missing: PlayerProfile = insight(level: 41, wins: 0, of: 0, loaded: false).profile
+        let arrived: PlayerProfile = missing.withHistory([match(1, win: true)])
+        let waits: [Int] = GameMonitor.profileRetryWaits
+        check("match history that failed to load", !missing.historyLoaded && arrived.historyLoaded && arrived.matches.count == 1
+              && arrived.solo == missing.solo && waits.first == 0 && waits.count >= 3,
+              "kept as not loaded and asked for again after \(waits.dropFirst().map(String.init).joined(separator: ", ")) s; \(arrived.matches.count) game once it arrives")
+
+        // Rune pages: every page named for Lanewise is replaced, whichever account's saved id this Mac holds; a preset
+        // page and the player's own pages never are.
+        func page(_ id: Int, _ name: String?, deletable: Bool? = true) -> LCUPerkPage { LCUPerkPage(id: id, name: name, isEditable: deletable, isDeletable: deletable) }
+        let pages: [LCUPerkPage] = [page(1, "Lanewise: Ahri"), page(2, "My Karthus"), page(3, "Lanewise: Zed pro"), page(4, "Recall: Lux"),
+                                    page(5, "Recall: Jinx"), page(6, "Lanewise: preset", deletable: false), page(7, nil)]
+        let other: [Int] = RunePageWriter.ownPages(pages, savedID: 999).map(\.id)
+        let legacy: [Int] = RunePageWriter.ownPages(pages, savedID: 4).map(\.id)
+        let yours: [LCUPerkPage] = [page(50, "Precision preset", deletable: false), page(2, "My Karthus"), page(8, "lanewise ahri")]
+        let ownOnly: [Int] = RunePageWriter.ownPages(yours, savedID: 2).map(\.id)
+        check("rune pages that are Lanewise's", other == [1, 3] && legacy == [1, 3, 4] && ownOnly.isEmpty,
+              "with another account's id saved: pages \(other); with the old name's id saved: \(legacy); your own pages: \(ownOnly.count)")
+
+        // No free slot and the player allows it: the selected page makes way, or the first of theirs when a preset
+        // (which can't be removed) is selected. Presets alone leave nothing to take.
+        let selectedOwn: Int? = RunePageWriter.pageToTakeOver(yours, selectedID: 8)?.id
+        let selectedPreset: Int? = RunePageWriter.pageToTakeOver(yours, selectedID: 50)?.id
+        let presetsOnly: Int? = RunePageWriter.pageToTakeOver([page(50, "Precision preset", deletable: false)], selectedID: 50)?.id
+        let askedFirst: Bool = UserDefaults.standard.object(forKey: "replaceRunePageWhenFull") != nil || !AppSettings.shared.replaceRunePageWhenFull
+        check("rune page that makes way when none is free", selectedOwn == 8 && selectedPreset == 2 && presetsOnly == nil && askedFirst,
+              "selected page 8 gives up its slot: \(selectedOwn == 8); with a preset selected, your first page: \(selectedPreset == 2); presets only: nothing; off until you turn it on: \(askedFirst)")
     }
 }
 

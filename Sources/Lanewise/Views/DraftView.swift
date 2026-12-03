@@ -176,13 +176,20 @@ struct RunesSection: View {
             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 13)).foregroundStyle(Palette.caution)
             VStack(alignment: .leading, spacing: 1) {
                 Text("No free rune page in League").font(.system(size: 13, weight: .semibold))
-                Text("Delete one of your rune pages in the client and Lanewise can add its own. This goes away as soon as there is room.")
+                Text("Delete one of your rune pages in the client and Lanewise can add its own, or let it replace the page you have selected: only this once, after that it reuses its own.")
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.secondaryLabel)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            Button("Replace Selected Page") {
+                AppSettings.shared.replaceRunePageWhenFull = true
+                Task { await monitor.runePageTakeoverAllowed() }
+            }
+            .controlSize(.small)
+            .help("Lanewise's rune page takes the place of the one you have selected in League (your first page, if a preset is selected). You can turn this off in Settings.")
         }
-        .accessibilityElement(children: .combine)
     }
 
     /// What the lock-in import last did; nothing outside champ select, where there is no lock-in.
@@ -230,7 +237,10 @@ struct RunesSection: View {
             Button("Add and Select") { apply(page) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Lanewise creates a page named “Lanewise: \(DataDragon.shared.champion(champion)?.name ?? "")” and selects it. Later uses replace only that page; your own pages are never changed.")
+            Text("Lanewise creates a page named “Lanewise: \(DataDragon.shared.champion(champion)?.name ?? "")” and selects it. Later uses replace the pages named “Lanewise: …”. "
+                 + (AppSettings.shared.replaceRunePageWhenFull
+                    ? "If League has no free slot, it takes the place of the page you have selected (you turned that on in Settings)."
+                    : "Your other pages are never changed."))
         }
     }
 

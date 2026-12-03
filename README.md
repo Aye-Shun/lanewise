@@ -49,14 +49,19 @@ If the new version can't open on this Mac, the one you had is put back and Lanew
 
 When you lock in a champion, Lanewise sets up the common loadout for that champion and role:
 
-- **Runes:** creates or replaces its own "Lanewise: *champion*" rune page and selects it
+- **Runes:** replaces the rune pages it made (the ones named "Lanewise: …") with one for this champion,
+  and checks that League selected it
 - **Item build:** adds a "Lanewise: *champion*" item set to the in-game shop (starter, core, boots and
   options for items 4 to 6)
 - **Summoner spells:** sets the two common spells, keeping Flash on the key you choose (D or F)
 
 Each part has its own switch in Settings. In ARAM it follows rerolls and swaps. Your own rune pages
-and item sets are never changed. If every rune page slot in League is taken, Draft says so as champ select
-starts, while there is still time to delete one.
+and item sets are never changed, with one exception that is yours to turn on. If every rune page slot in
+League is taken, Draft says so as champ select starts, while there is still time to delete one, or to click
+*Replace Selected Page*: Lanewise's page then takes the place of the page you have selected (your first
+page, if one of League's presets is selected). That happens once; afterwards Lanewise reuses its own page.
+The switch is *Replace one of my rune pages when none is free* in Settings, and it is off until you turn it
+on.
 
 The **Draft** screen also shows the rune page (with a manual *Apply to Client*), spells, skill order,
 the common build, a scouting table for your team and enemy picks as they lock in. On Summoner's Rift
@@ -94,7 +99,7 @@ A narrow column on the left edge of the screen (press ⌃⇧M to drag it somewhe
 
 | Section | What it does |
 |---|---|
-| **Spell Timers** | One row per enemy with their two summoner spells. Click a spell when you see it cast and it greys out and counts down live. Accounts for Ionian Boots; click again to clear. As you mark them, the spells that are down and the game time each is back (`Yasuo Flash 12:35, Zed Ignite 14:02`) go on the clipboard, so telling your team is opening chat and pasting. |
+| **Spell Timers** | One row per enemy with their two summoner spells. Click a spell when you see it cast and it greys out and counts down live. Accounts for Ionian Boots; click again to clear. Under the enemy's name is the game time the spell is back, to type to your team: League's in-game chat doesn't take text copied outside the game. As you mark them, the spells that are down and the time each is back (`Yasuo Flash 12:35, Zed Ignite 14:02`) also go on the clipboard, to paste into Discord or another app. |
 | **CS/min** | Your CS per minute and total CS, plus the share of lane minions you've collected if you play top, mid or bot. |
 | **Objectives** | When Dragon, Baron, inhibitors and, after a soul, Elder Dragon come back, counted from the kills Riot announces (times only). Before Baron, the same pit's row counts down to Void Grubs (8:00) and then the Rift Herald (15:00, until it is taken or leaves at 19:45). Click a Dragon, Elder Dragon or Baron row once it says *Up*, or press ⌃⇧D or ⌃⇧N for Dragon or Baron, to mark a kill you saw; click or press again to take the mark back. An optional sound plays shortly before a respawn. |
 | **ARAM Augments** *(off by default)* | ARAM Mayhem only: a reference list of the augments that perform well on your champion, from OP.GG. |
@@ -115,8 +120,8 @@ left alone.
 
 ### Lanes tile
 
-At the loading screen, the **Lanes** tile shows each lane's two players side by side: rank, season
-win rate, notes such as win or loss streaks, first time on a champion or a possible smurf, and
+At the loading screen, the **Lanes** tile shows each lane's two players side by side: rank, win rate
+over their recent games, notes such as win or loss streaks, first time on a champion or a possible smurf, and
 premade groups. In game it comes back while Tab is held, with each enemy's keystone and secondary rune
 tree (public once the game loads), with a ! on the keystone when it isn't the one most players of that
 champion take. Before the game starts, a line under the lanes shows your lane matchup.
@@ -220,17 +225,18 @@ click one, press the new keys (with ⌃, ⌥ or ⌘), and Esc cancels.
 | ⌃⇧B | Bookmark a moment on the game's timeline (only works during a game) |
 | ⌃⇧D | Mark a Dragon kill you saw, once the Dragon row says *Up*; again to take it back (only works during a game) |
 | ⌃⇧N | The same for Baron |
-| ⌃⇧C | Copy the enemy spell timers for team chat again (only works during a game) |
+| ⌃⇧C | Copy the enemy spell timers again (only works during a game) |
 
 ⌃⇧B, ⌃⇧C, ⌃⇧D and ⌃⇧N (or the keys you gave them) are system-wide, so Lanewise only registers them while a
-game is on and releases them afterwards. You can turn them off in Settings → Overlay (*Objectives* and *Spell timers for team chat*).
+game is on and releases them afterwards. You can turn them off in Settings → Overlay (*Objectives* and *Copying spell timers*).
 
 **The clipboard.** Lanewise puts two things on the clipboard. Spell timers: when you mark an enemy spell
 (Settings → Overlay → *Copy timers as you mark them*, on by default), on ⌃⇧C and on Game Plan's
-*Copy Timers for Chat* button. While that line is still on the clipboard it follows the timers (a spell that
+*Copy Timers* button. While that line is still on the clipboard it follows the timers (a spell that
 comes back drops off) and it is taken off when the game ends. Marking a spell replaces what was on the
-clipboard; anything you copy afterwards is left alone. Nothing is typed into the game for you: you paste it
-yourself. And the diagnostics report, when you ask for it (below). Lanewise reads the clipboard at one moment
+clipboard; anything you copy afterwards is left alone. The line is for Discord or another app: League's
+in-game chat ignores text copied outside the game, and Lanewise types nothing into the game for you, so in a
+game you type the times yourself (they show under each enemy's name). And the diagnostics report, when you ask for it (below). Lanewise reads the clipboard at one moment
 only: when you click *Paste Lobby* in Player Lookup, to find the Riot IDs in what you copied.
 
 **If something isn't working.** *Help → Copy Diagnostics* (also in the menu bar menu and in Settings → General)
@@ -251,7 +257,8 @@ your games went, and it goes nowhere unless you paste it somewhere.
 | [GitHub](https://github.com/Aye-Shun/lanewise/releases) | Updates. Lanewise asks GitHub for this repository's latest release, once a day at most and never during a game or champ select (Settings → General → *Check for updates automatically*), and downloads `Lanewise.zip` from that release only when you click Update. A notification says when a newer version is out, once per version. Nothing about you or your games is sent. |
 
 **What Lanewise changes in the client**, each only when its setting is on: its own "Lanewise: *champion*"
-rune page and item set, and your summoner spells, when you lock in (or the rune page when you click
+rune page and item set (and one of your rune pages, only if you turned on *Replace one of my rune pages
+when none is free* and League has no free slot), and your summoner spells, when you lock in (or the rune page when you click
 *Apply to Client*, the item set when you click *Add to Shop*, or a top player's runes and items when you click
 *Use these runes and items*); and accepting
 a match when auto-accept is on. It never sends your client

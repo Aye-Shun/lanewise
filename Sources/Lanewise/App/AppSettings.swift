@@ -47,7 +47,7 @@ enum OverlayPanelKind: String, CaseIterable, Identifiable {
 
     var summary: String {
         switch self {
-        case .scout: "Each lane's two players with rank, win rate and notes. Shown at the loading screen, and in game while Tab is held."
+        case .scout: "Each lane's two players with rank, recent win rate and notes. Shown at the loading screen, and in game while Tab is held."
         case .cooldowns: "Click an enemy's summoner spell when you see it cast; it counts down live."
         case .gold: "Item gold against your lane opponent, plus team totals."
         case .build: "The next item in a common build, adjusted to what you own, and the skill to level next."
@@ -99,6 +99,9 @@ final class AppSettings {
     var autoSwitchToLive: Bool { didSet { defaults.set(autoSwitchToLive, forKey: "autoSwitchToLive") } }
     /// Put the common rune page into League as soon as you lock in a champion.
     var autoImportRunes: Bool { didSet { defaults.set(autoImportRunes, forKey: "autoImportRunes") } }
+    /// When League has no free rune page slot, Lanewise's page takes the place of one of the player's own. Off until
+    /// the player says so: it is the one case where a page Lanewise didn't make is removed.
+    var replaceRunePageWhenFull: Bool { didSet { defaults.set(replaceRunePageWhenFull, forKey: "replaceRunePageWhenFull") } }
     /// Write the common build into the in-game shop when you lock in.
     var importItemSets: Bool { didSet { defaults.set(importItemSets, forKey: "importItemSets") } }
     /// Set the common summoner spells when you lock in.
@@ -138,7 +141,7 @@ final class AppSettings {
             HotKeys.shared.refreshInGameHotkeys()
         }
     }
-    /// ⌃⇧C copies the enemy spells that are down, and when they're back, for team chat (registered only during a game).
+    /// ⌃⇧C copies the enemy spells that are down, and when they're back, to paste outside the game (registered only during a game).
     var spellTimerHotkey: Bool {
         didSet {
             defaults.set(spellTimerHotkey, forKey: "spellTimerHotkey")
@@ -220,6 +223,7 @@ final class AppSettings {
         onlyOverGame = d.object(forKey: "onlyOverGame") as? Bool ?? true
         autoSwitchToLive = d.object(forKey: "autoSwitchToLive") as? Bool ?? true
         autoImportRunes = d.object(forKey: "autoImportRunes") as? Bool ?? true
+        replaceRunePageWhenFull = d.bool(forKey: "replaceRunePageWhenFull")
         importItemSets = d.object(forKey: "importItemSets") as? Bool ?? true
         importSpells = d.object(forKey: "importSpells") as? Bool ?? true
         flashOnF = d.bool(forKey: "flashOnF")
