@@ -44,6 +44,13 @@ final class OverlayManager {
     @ObservationIgnored var debugTabOverride: Bool?
     /// Diagnostics only: the modules a snapshot shows instead of the saved ones (scenes never write settings).
     @ObservationIgnored var debugPanels: Set<OverlayPanelKind>?
+    /// When this game's live data was first seen (system uptime), and which pictures of it the diagnostics report has.
+    @ObservationIgnored private var liveSince: Double?
+    @ObservationIgnored private var capturedSettled = false
+    @ObservationIgnored private var capturedTab = false
+
+    /// An overlay window if it exists, for the diagnostics report (asking never creates one).
+    func window(ifCreated kind: OverlayWindowKind) -> OverlayWindow? { windows[kind] }
 
     /// Key polling only runs during a game; outside games Lanewise does no periodic overlay work
     /// and the windows are released.
@@ -56,6 +63,9 @@ final class OverlayManager {
             if shopLatched { shopLatched = false }
             if tabHeld { tabHeld = false }
             if !dismissed.isEmpty { dismissed = [] }
+            liveSince = nil
+            capturedSettled = false
+            capturedTab = false
             ObjectiveAlerts.shared.reset()
             if !isMoveMode { releaseWindows() }
         }
@@ -122,6 +132,25 @@ final class OverlayManager {
             }
         }
         refresh()
+        if inGame { keepDiagnostics() }
+    }
+
+    /// Two pictures of each game for Copy Diagnostics, taken after the windows were refreshed: one once the game has
+    /// been live for 20 seconds, one the first time Tab is held (which replaces it: it shows more). A report asked for
+    /// after the game couldn't see either.
+    private func keepDiagnostics() {
+        guard GameMonitor.shared.live != nil else { return }
+        let uptime = ProcessInfo.processInfo.systemUptime
+        let since = liveSince ?? uptime
+        if liveSince == nil { liveSince = uptime }
+        if tabHeld, !capturedTab {
+            capturedTab = true
+            capturedSettled = true
+            DiagnosticsReport.captureInGame(reason: "with Tab held")
+        } else if !capturedSettled, uptime - since >= 20 {
+            capturedSettled = true
+            DiagnosticsReport.captureInGame(reason: "20 seconds into the game")
+        }
     }
 
     func desiredPanels() -> Set<OverlayPanelKind> {

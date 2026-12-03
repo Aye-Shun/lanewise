@@ -24,6 +24,14 @@ final class SessionStore {
         let kills, deaths, assists, cs, durationSec: Int
         let visionScore: Int?
         let damage: Int?
+        /// Whose game it was. Games saved before this was kept have none and count for whoever is signed in.
+        var puuid: String?
+
+        /// The game is this account's, as far as the log knows.
+        func belongs(to account: String?) -> Bool {
+            guard let puuid, let account else { return true }
+            return puuid == account
+        }
     }
 
     struct Summary {

@@ -36,6 +36,8 @@ struct LanewiseApp: App {
             }
             CommandGroup(replacing: .help) {
                 ReleaseNotesCommand()
+                Divider()
+                Button("Copy Diagnostics") { DiagnosticsReport.copy() }
             }
         }
 
@@ -87,8 +89,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let monitor = GameMonitor.shared
         monitor.onPhaseChange = { phase in
             OverlayManager.shared.handlePhase(phase)
-            // Between games is a good moment to look for a newer Lanewise (once a day at most).
-            if !phase.isInGame { Task { await AppUpdater.shared.checkIfDue() } }
+            // Between games is a good moment to look for a newer Lanewise (once a day at most). Only with the client
+            // connected: a connection that drops mid-game also reads as "no game" for a moment.
+            if !phase.isInGame, monitor.status == .connected { Task { await AppUpdater.shared.checkIfDue() } }
         }
         HotKeys.registerDefaults()
         LoginItem.enableByDefaultOnce()
@@ -133,9 +136,9 @@ struct MenuBarContent: View {
             NSApp.activate()
         }
         Toggle("Overlay", isOn: $settings.overlayEnabled)
-            .keyboardShortcut("o", modifiers: [.control, .shift])
+            .keyboardShortcut(settings.binding(.overlay).keyboardShortcut)
         Button(overlay.isMoveMode ? "Done Arranging" : "Arrange Panels") { overlay.isMoveMode.toggle() }
-            .keyboardShortcut("m", modifiers: [.control, .shift])
+            .keyboardShortcut(settings.binding(.arrange).keyboardShortcut)
         Divider()
         Menu("Preview") {
             Button("Draft") { monitor.enterDemo(.champSelect) }
@@ -149,6 +152,7 @@ struct MenuBarContent: View {
         Button(AppUpdater.shared.update.map { "Update to Lanewise \($0.version)…" } ?? "Check for Updates…") {
             Task { await AppUpdater.shared.checkInteractively() }
         }
+        Button("Copy Diagnostics") { DiagnosticsReport.copy() }
         SettingsLink { Text("Settings…") }
             .keyboardShortcut(",", modifiers: .command)
         Divider()

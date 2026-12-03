@@ -1,8 +1,9 @@
 import Foundation
 
-// Teamfight Tactics comps, as a reference to read before or between games. Everything here is static data that
-// exists before a game starts: OP.GG's meta comps and item recipes, and Riot's names and icons. Nothing reads a
-// TFT game, which is what Riot's rules for TFT tools ask for (no suggestions from the current game state).
+// Teamfight Tactics comps, units and items, as a reference to read before or between games. Everything here is
+// static data that exists before a game starts: OP.GG's meta comps, item recipes and item statistics across everyone's
+// games, and Riot's names and icons. Nothing reads a TFT game, which is what Riot's rules for TFT tools ask for (no
+// suggestions from the current game state).
 
 // MARK: - OP.GG payloads
 
@@ -103,6 +104,44 @@ struct TFTItemsResponse: Decodable {
         /// The two components' names, for an item that is built.
         var composition: [String]?
     }
+}
+
+/// A list OP.GG sends either bare or as `{"data": [...]}`. Rows that don't read are dropped.
+struct TFTRows<Row: Decodable>: Decodable {
+    var rows: [Row]
+
+    private enum Key: String, CodingKey {
+        case data
+    }
+
+    init(from decoder: Decoder) throws {
+        if let keyed = try? decoder.container(keyedBy: Key.self), let list = try? keyed.decode([Lossy<Row>].self, forKey: .data) {
+            rows = list.compactMap(\.value)
+        } else {
+            rows = try decoder.singleValueContainer().decode([Lossy<Row>].self).compactMap(\.value)
+        }
+    }
+}
+
+/// A row of `tft_get_champion_item_build`: three items on a unit, over everyone's games.
+struct TFTBuildRow: Decodable {
+    var itemNames: [String]?
+    /// The unit's games OP.GG counted; the same in every row.
+    var totalChampionCount: Int?
+    /// Games the unit ended with exactly these items.
+    var itemCount: Int?
+    var winRate: Double?
+    var top4Rate: Double?
+    var avgPlacement: Double?
+}
+
+/// A row of `tft_list_champions_for_item`: a unit that holds the item.
+struct TFTHolderRow: Decodable {
+    var characterId: String?
+    var totalCount: Int?
+    var winRate: Double?
+    var top4Rate: Double?
+    var avgPlacement: Double?
 }
 
 /// Riot's static TFT files (`tft-champion.json`, `tft-item.json`, `tft-trait.json`): entries by id.
@@ -283,6 +322,8 @@ struct TFTRecipes: Equatable {
     private(set) var combined: [String: String] = [:]
     /// What an item does, as plain text, by id.
     var descriptions: [String: String] = [:]
+    /// Every item a unit can hold, by kind and then by name.
+    private(set) var catalog: [TFTItem] = []
 
     /// The order players know the sheet in.
     private static let order = ["b.f. sword", "recurve bow", "needlessly large rod", "tear of the goddess",
@@ -305,15 +346,37 @@ struct TFTRecipes: Equatable {
         for item in items {
             guard let id = item.apiName else { continue }
             if let desc = item.desc, !desc.isEmpty { descriptions[id] = Self.plain(desc) }
+            if let name = item.name, !name.isEmpty, let category = TFTItemCategory(rawValue: item.category ?? "") {
+                // The two components of an item that is built, emblems (Spatula or Frying Pan and a component) included.
+                let parts: [String] = (item.composition ?? []).compactMap { idsByName[$0.lowercased()] }
+                catalog.append(TFTItem(id: id, name: name, category: category, parts: parts.count == 2 ? parts : []))
+            }
             guard item.category == "core", let parts = item.composition, parts.count == 2,
                   let first = idsByName[parts[0].lowercased()], let second = idsByName[parts[1].lowercased()],
                   basicIDs.contains(first), basicIDs.contains(second) else { continue }
             combined[Self.pair(first, second)] = id
         }
+        let kinds = TFTItemCategory.allCases
+        catalog.sort { first, second in
+            let left = kinds.firstIndex(of: first.category) ?? 0
+            let right = kinds.firstIndex(of: second.category) ?? 0
+            if left != right { return left < right }
+            return first.name.localizedCaseInsensitiveCompare(second.name) == .orderedAscending
+        }
     }
 
     func item(_ first: String, _ second: String) -> String? {
         combined[Self.pair(first, second)]
+    }
+
+    /// The catalog's entry for an item id.
+    func entry(_ id: String) -> TFTItem? {
+        catalog.first { $0.id == id }
+    }
+
+    /// The items a component is one half of.
+    func made(from component: String) -> [TFTItem] {
+        catalog.filter { $0.parts.contains(component) }
     }
 
     var isEmpty: Bool { components.isEmpty || combined.isEmpty }
@@ -350,6 +413,43 @@ struct TFTStatic: Equatable {
     static let base = "https://ddragon.leagueoflegends.com"
 
     var isEmpty: Bool { champions.isEmpty || items.isEmpty }
+    /// Names and icons for champions, items and traits are all here.
+    var isComplete: Bool { !champions.isEmpty && !items.isEmpty && !traits.isEmpty }
+
+    /// What this has, with what it lacks taken from `other` (the same patch, loaded again).
+    func filled(from other: TFTStatic) -> TFTStatic {
+        var result = self
+        if result.champions.isEmpty { result.champions = other.champions }
+        if result.items.isEmpty { result.items = other.items }
+        if result.traits.isEmpty { result.traits = other.traits }
+        return result
+    }
+
+    /// A unit of the set, for the list of units.
+    struct Unit: Identifiable, Equatable {
+        /// The unit's key ("DA_Jinx19").
+        let id: String
+        let name: String
+        let cost: Int
+    }
+
+    /// Every unit Riot's file gives a cost, cheapest first and by name within a cost. Two units that share a name (two
+    /// forms of one champion) read by their ids instead, so they can be told apart.
+    var units: [Unit] {
+        var named: [String: Int] = [:]
+        for entry in champions.values where (entry.cost ?? 0) > 0 { named[entry.name, default: 0] += 1 }
+        var list: [Unit] = []
+        for (key, entry) in champions {
+            guard let cost = entry.cost, cost > 0 else { continue }
+            let shared = (named[entry.name] ?? 0) > 1
+            list.append(Unit(id: key, name: shared ? Self.fallbackName(key) : entry.name, cost: cost))
+        }
+        return list.sorted { first, second in
+            if first.cost != second.cost { return first.cost < second.cost }
+            if first.name != second.name { return first.name.localizedCaseInsensitiveCompare(second.name) == .orderedAscending }
+            return first.id < second.id
+        }
+    }
 
     /// The entries of one static file, by id. Champions use their square icon.
     static func entries(_ data: Data, prefersIcon: Bool = false) -> [String: Entry] {
@@ -389,5 +489,227 @@ struct TFTStatic: Equatable {
         }
         let trimmed = words.trimmingCharacters(in: .whitespaces)
         return trimmed.isEmpty ? key : trimmed
+    }
+}
+
+// MARK: - Items, and who holds them
+
+/// The kinds of item a unit can hold, in the order the Items list shows them.
+enum TFTItemCategory: String, CaseIterable, Identifiable {
+    case component, core, radiant, artifact, emblem, support
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .component: "Components"
+        case .core: "Combined items"
+        case .radiant: "Radiant items"
+        case .artifact: "Artifacts"
+        case .emblem: "Emblems"
+        case .support: "Support items"
+        }
+    }
+
+    /// One of them: "Combined item".
+    var singular: String {
+        switch self {
+        case .component: "Component"
+        case .core: "Combined item"
+        case .radiant: "Radiant item"
+        case .artifact: "Artifact"
+        case .emblem: "Emblem"
+        case .support: "Support item"
+        }
+    }
+}
+
+struct TFTItem: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let category: TFTItemCategory
+    /// The two components (ids) it is built from, when it is built.
+    var parts: [String] = []
+}
+
+/// How a unit is itemised across everyone's games: the sets of three items it ended with most, and the single items
+/// in them. These are counts, so the most played build isn't called the best one; each row carries its placement.
+struct TFTUnitBuilds: Equatable {
+    struct Build: Identifiable, Equatable {
+        let items: [String]
+        let games: Int
+        /// The share of the unit's counted games that ended with exactly these items.
+        let share: Double?
+        let avgPlacement: Double?
+        let top4Rate: Double?
+        let winRate: Double?
+
+        var id: String { items.joined(separator: "|") }
+    }
+
+    struct ItemUse: Identifiable, Equatable {
+        let item: String
+        /// Games in which the unit's three items included it.
+        let games: Int
+        let share: Double?
+        /// The average placement over those games.
+        let avgPlacement: Double?
+
+        var id: String { item }
+    }
+
+    static let buildsShown = 8
+    static let itemsShown = 10
+
+    /// The unit's games OP.GG counted.
+    let games: Int
+    /// Most played first.
+    let builds: [Build]
+    /// Most held first.
+    let items: [ItemUse]
+
+    var isEmpty: Bool { builds.isEmpty }
+
+    init(rows: [TFTBuildRow]) {
+        let counted: Int = rows.compactMap(\.totalChampionCount).max() ?? 0
+        var listed: [Build] = []
+        var seen: Set<String> = []
+        var held: [String: Int] = [:]
+        var placed: [String: Double] = [:]
+        var placedGames: [String: Int] = [:]
+        var summed = 0
+        for row in rows {
+            guard let items = row.itemNames, !items.isEmpty, let games = row.itemCount, games > 0 else { continue }
+            let share: Double? = counted > 0 ? Double(games) / Double(counted) : nil
+            let build = Build(items: items, games: games, share: share, avgPlacement: row.avgPlacement, top4Rate: row.top4Rate, winRate: row.winRate)
+            guard seen.insert(build.id).inserted else { continue }
+            listed.append(build)
+            summed += games
+            // Two of one item in a build is still one game with that item.
+            for item in Set(items) {
+                held[item, default: 0] += games
+                if let placement = row.avgPlacement {
+                    placed[item, default: 0] += placement * Double(games)
+                    placedGames[item, default: 0] += games
+                }
+            }
+        }
+        let total: Int = counted > 0 ? counted : summed
+        games = total
+        listed.sort { first, second in
+            if first.games != second.games { return first.games > second.games }
+            return first.id < second.id
+        }
+        builds = Array(listed.prefix(Self.buildsShown))
+        var uses: [ItemUse] = []
+        for (item, count) in held {
+            let over: Int = placedGames[item] ?? 0
+            let placement: Double? = over > 0 ? (placed[item] ?? 0) / Double(over) : nil
+            uses.append(ItemUse(item: item, games: count, share: total > 0 ? Double(count) / Double(total) : nil, avgPlacement: placement))
+        }
+        uses.sort { first, second in
+            if first.games != second.games { return first.games > second.games }
+            return first.item < second.item
+        }
+        items = Array(uses.prefix(Self.itemsShown))
+    }
+}
+
+/// A unit that holds an item, over everyone's games.
+struct TFTItemHolder: Identifiable, Equatable {
+    let unit: String
+    let games: Int
+    let avgPlacement: Double?
+    let top4Rate: Double?
+    let winRate: Double?
+
+    var id: String { unit }
+
+    static let shown = 12
+
+    /// The units that hold the item most, most games first. A unit listed twice keeps its bigger row.
+    static func list(_ rows: [TFTHolderRow]) -> [TFTItemHolder] {
+        var byUnit: [String: TFTItemHolder] = [:]
+        for row in rows {
+            guard let unit = row.characterId, let games = row.totalCount, games > 0 else { continue }
+            if let kept = byUnit[unit], kept.games >= games { continue }
+            byUnit[unit] = TFTItemHolder(unit: unit, games: games, avgPlacement: row.avgPlacement, top4Rate: row.top4Rate, winRate: row.winRate)
+        }
+        let sorted = byUnit.values.sorted { first, second in
+            if first.games != second.games { return first.games > second.games }
+            return first.unit < second.unit
+        }
+        return Array(sorted.prefix(shown))
+    }
+}
+
+// MARK: - Search
+
+/// The search field of TFT Comps: a filter over the lists, by name. It reorders nothing and ranks nothing: what
+/// matches stays in OP.GG's order.
+enum TFTSearch {
+    /// Lower case, without accents or punctuation: "Kai'Sa" reads "kaisa", "B.F. Sword" reads "bf sword".
+    static func key(_ text: String) -> String {
+        let folded = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+        var result = ""
+        for character in folded {
+            if character.isLetter || character.isNumber {
+                result.append(character)
+            } else if character.isWhitespace || character == "," {
+                if !result.hasSuffix(" ") { result.append(" ") }
+            }
+        }
+        return result.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The words of what was typed.
+    static func terms(_ query: String) -> [String] {
+        key(query).split(separator: " ").map(String.init)
+    }
+
+    /// Every word typed is somewhere in the text. No words match everything.
+    static func matches(_ text: String, _ terms: [String]) -> Bool {
+        let haystack = key(text)
+        return terms.allSatisfy { haystack.contains($0) }
+    }
+
+    /// The comps whose name, units or active traits (on the final board) have every word typed, in the order they came in.
+    static func decks(_ decks: [TFTDeck], query: String, statics: TFTStatic) -> [TFTDeck] {
+        let words = terms(query)
+        guard !words.isEmpty else { return decks }
+        return decks.filter { deck in
+            var text: [String] = [deck.name]
+            text += deck.final.units.map { statics.championName($0.key) }
+            // A trait the board only has a unit or two of isn't what the comp is about.
+            text += deck.final.traits.filter(\.isActive).map { statics.traitName($0.key) }
+            return matches(text.joined(separator: " "), words)
+        }
+    }
+}
+
+/// The lists of the TFT Comps screen.
+enum TFTTab: String, CaseIterable, Identifiable {
+    case comps, units, items
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .comps: "Comps"
+        case .units: "Units"
+        case .items: "Items"
+        }
+    }
+}
+
+extension TFTDeck {
+    /// The unit on the final board, if the comp has it.
+    func finalUnit(_ key: String) -> TFTUnit? {
+        final.units.first { $0.key == key }
+    }
+
+    /// The units on the final board that hold an item.
+    func holders(of item: String) -> [TFTUnit] {
+        final.units.filter { $0.items.contains(item) }
     }
 }

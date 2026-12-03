@@ -96,9 +96,42 @@ struct OPSynergy: Decodable, Hashable {
     var scoreRank: Int?
 }
 
+/// The champions this one wins most with, by the role they play. OP.GG leaves out the champion's own role.
 struct OPSynergies: Decodable, Hashable {
+    var top: [OPSynergy]?
+    var jungle: [OPSynergy]?
+    var mid: [OPSynergy]?
     var adc: [OPSynergy]?
     var support: [OPSynergy]?
+
+    func partners(_ role: MetaPosition) -> [OPSynergy] {
+        switch role {
+        case .top: top ?? []
+        case .jungle: jungle ?? []
+        case .mid: mid ?? []
+        case .adc: adc ?? []
+        case .support: support ?? []
+        }
+    }
+
+    /// The partners of one role.
+    struct RolePartners: Hashable, Identifiable {
+        let role: MetaPosition
+        let partners: [OPSynergy]
+        var id: MetaPosition { role }
+    }
+
+    /// The roles OP.GG has partners for, in map order, each with the higher win rate first.
+    var byRole: [RolePartners] {
+        var result: [RolePartners] = []
+        for role in MetaPosition.allCases {
+            let listed = partners(role).filter { $0.synergyChampionId != nil }
+            guard !listed.isEmpty else { continue }
+            let sorted = listed.sorted { ($0.winRate ?? 0) > ($1.winRate ?? 0) }
+            result.append(RolePartners(role: role, partners: sorted))
+        }
+        return result
+    }
 }
 
 struct OPAverageStats: Decodable, Hashable {
@@ -238,10 +271,14 @@ struct ChampionMeta {
     var skillMaxOrder: [String] = []
     /// Champions that beat this one (good ban ideas), hardest first.
     var hardestMatchups: [OPCounter] = []
+    /// Champions this one beats most often, best first (OP.GG's own short list).
+    var strongAgainst: [OPCounter] = []
     var synergies: OPSynergies?
     var averageKDA: Double?
     /// Games behind the rune page (else the core build) this data comes from.
     var sampleGames: Int?
+    /// All the champion's games in this mode and role this patch, whatever was built.
+    var totalGames: Int?
     /// The OP.GG tier these numbers are for ("gold", "diamond_plus", "emerald_plus", "all"); nil is OP.GG's
     /// default, which is Emerald and above in ranked and flex. Summoner's Rift and Flex follow the Builds from
     /// setting; every other mode asks for "all", so it reads "All ranks" there. After a fallback this is the
@@ -280,6 +317,10 @@ struct ChampionMeta {
         skillOrder = data.skills?.values.first?.order ?? []
         skillMaxOrder = data.skillMasteries?.values.first?.ids ?? []
         sampleGames = runes?.play ?? core?.play
+        totalGames = stats?.play
+        strongAgainst = (data.strongCounters ?? []).compactMap(\.value)
+            .filter { $0.championId != nil && ($0.myWinRate ?? 0) > 0.5 }
+            .sorted { ($0.myWinRate ?? 0) > ($1.myWinRate ?? 0) }
         // OP.GG's curated counters can be short; top up from the raw matchup table, keeping
         // only matchups with a meaningful sample.
         var counters = (data.weakCounters ?? []).compactMap(\.value)

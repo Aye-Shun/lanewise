@@ -87,6 +87,9 @@ final class GameMonitor {
     private(set) var enemyChampSelect: [PlayerSlot] = []
     private(set) var lobby: LobbyTeams?
     private(set) var gameId: Int?
+    /// Skill points this game that didn't come from a level: the most the game has shown spent beyond the champion's
+    /// level. Without it a point waiting after such a bonus would never be noticed (`SkillOrder`).
+    private(set) var skillPointSurplus = 0
     private(set) var queueId: Int?
     private(set) var queueName: String?
     private(set) var mapId: Int?
@@ -315,8 +318,12 @@ final class GameMonitor {
     }
 
     func enterDemo(_ stage: DemoStage = .inGame, mode: DemoMode = .ranked) {
-        // The preview reuses the event log: a real game in progress keeps its own (saved now, and back when it ends).
-        if phase.isInGame, status == .connected { LiveEventLog.shared.setAside() }
+        // The preview reuses the event log and the spell timers: a real game in progress keeps its own (saved now,
+        // and back when the preview ends).
+        if phase.isInGame, status == .connected {
+            LiveEventLog.shared.setAside()
+            CooldownTracker.shared.setAside()
+        }
         stop()
         client = nil
         let demo = mode == .aramMayhem ? DemoData.aramMayhemLobby() : DemoData.scenario()
@@ -389,6 +396,10 @@ final class GameMonitor {
         SessionStore.shared.clearDemo()
         LiveEventLog.shared.reset(gameId: nil)
         LiveEventLog.shared.putBack()
+        // The preview's marks go (the next preview starts clean), and a real game's timers come back.
+        CooldownTracker.shared.endPreview()
+        // A sample player looked up in the preview isn't a player to keep, or to pin, afterwards.
+        PlayerLookupStore.shared.reset()
         start()
     }
 
@@ -422,6 +433,8 @@ final class GameMonitor {
         }
         phaseFailures = 0
         setPhase(GamePhase(raw: raw))
+        // Back after a dropped connection, and the game it was in is over: its line leaves the clipboard now.
+        if !phase.isInGame { CooldownTracker.shared.withdrawFromClipboard() }
 
         switch phase {
         case .readyCheck:
@@ -493,8 +506,12 @@ final class GameMonitor {
         // Any way out of a game (the end, or a dropped connection) saves its timeline.
         if oldPhase.isInGame && !newPhase.isInGame {
             LiveEventLog.shared.finishGame()
-            // The spell timers' line is of no use after the game; anything the player copied since stays.
-            CooldownTracker.shared.withdrawFromClipboard()
+            // The spell timers' line is of no use after the game; anything the player copied since stays. A connection
+            // that dropped is not the end of the game, though: the line stays for when it is back (and goes when the
+            // client next says the game is over, or the next game starts).
+            if status != .searching { CooldownTracker.shared.withdrawFromClipboard() }
+            ItemAlerts.shared.reset()
+            skillPointSurplus = 0
         }
         if newPhase == .readyCheck {
             readyCheckPendingSince = nil
@@ -743,6 +760,13 @@ final class GameMonitor {
                                        allyIsBlue: activeLivePlayer?.isBlueSide ?? myTeamIsBlue)
             // A timed spell that came back drops off the line on the clipboard.
             CooldownTracker.shared.refreshClipboard()
+            // A skill point that didn't come from a level (an elixir) is remembered for the rest of the game.
+            let active = snapshot.activePlayer
+            let surplus = SkillOrder.surplus(levels: active?.abilityLevels, championLevel: active?.level ?? activeLivePlayer?.level,
+                                             championId: DataDragon.shared.champion(myChampionId)?.id)
+            if surplus > skillPointSurplus { skillPointSurplus = surplus }
+            // An item the lane opponent just finished gets a short note in the HUD's header.
+            if gameMode.isRift { ItemAlerts.shared.ingest(opponent: laneOpponentLive) }
             await fillMissingPlayers(from: snapshot, client: client)
             // A game joined mid-way was sent to Discord without its champion and clock; they are known now.
             if first { DiscordPresence.shared.liveDataArrived() }

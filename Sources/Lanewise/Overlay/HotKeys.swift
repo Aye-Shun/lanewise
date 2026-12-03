@@ -18,15 +18,63 @@ final class HotKeys {
     /// registered for.
     private var inGameWanted = (bookmark: false, objectives: false, timers: false)
 
-    /// ⌃⇧O turns the whole overlay on/off, ⌃⇧M toggles move mode for placing panels.
+    /// The two shortcuts that work any time: the overlay switch (⌃⇧O unless changed) and arrange mode (⌃⇧M).
     static func registerDefaults() {
-        let modifiers = UInt32(controlKey | shiftKey)
-        shared.register(keyCode: UInt32(kVK_ANSI_O), modifiers: modifiers) {
-            AppSettings.shared.overlayEnabled.toggle()
-            OverlayManager.shared.refresh()
+        shared.registerAlways()
+    }
+
+    /// The always-on shortcuts' ids, and which of them the system let us have.
+    private var alwaysIDs: [UInt32] = []
+    private(set) var alwaysRegistered: Set<HotkeyAction> = []
+
+    private func registerAlways() {
+        alwaysIDs.forEach(unregister)
+        alwaysIDs = []
+        alwaysRegistered = []
+        let settings = AppSettings.shared
+        let actions: [(HotkeyAction, @MainActor () -> Void)] = [
+            (.overlay, {
+                AppSettings.shared.overlayEnabled.toggle()
+                OverlayManager.shared.refresh()
+            }),
+            (.arrange, { OverlayManager.shared.isMoveMode.toggle() }),
+        ]
+        for (action, handler) in actions {
+            let binding = settings.binding(action)
+            if let id = register(keyCode: UInt32(binding.keyCode), modifiers: binding.carbonModifiers, handler: handler) {
+                alwaysIDs.append(id)
+                alwaysRegistered.insert(action)
+            }
         }
-        shared.register(keyCode: UInt32(kVK_ANSI_M), modifiers: modifiers) {
-            OverlayManager.shared.isMoveMode.toggle()
+    }
+
+    /// A shortcut was changed in Settings: let go of the old keys and take the new ones. Before the app has
+    /// registered anything (a snapshot, or launch) there is nothing to change.
+    func rebind() {
+        guard handlerInstalled, !isSuspended else { return }
+        registerAlways()
+        if inGameActive {
+            inGameIDs.forEach(unregister)
+            inGameIDs = []
+            setInGameHotkeys(true)
+        }
+    }
+
+    /// While a shortcut is being recorded in Settings its keys have to reach the recorder, so ours are let go
+    /// until it is done.
+    private(set) var isSuspended = false
+
+    func setSuspended(_ suspended: Bool) {
+        guard suspended != isSuspended else { return }
+        isSuspended = suspended
+        if suspended {
+            alwaysIDs.forEach(unregister)
+            alwaysIDs = []
+            alwaysRegistered = []
+            inGameIDs.forEach(unregister)
+            inGameIDs = []
+        } else {
+            rebind()
         }
     }
 
@@ -50,8 +98,9 @@ final class HotKeys {
         if let reference = references.removeValue(forKey: id) { UnregisterEventHotKey(reference) }
     }
 
-    /// ⌃⇧B marks a moment, ⌃⇧D and ⌃⇧N mark a Dragon or Baron kill, ⌃⇧C copies the enemy spell timers for
-    /// team chat. These are system-wide, so they are only held while a game is on and are released at once afterwards.
+    /// Marking a moment (⌃⇧B unless changed), a Dragon or Baron kill (⌃⇧D, ⌃⇧N) and copying the enemy spell
+    /// timers for team chat (⌃⇧C). These are system-wide, so they are only held while a game is on and are
+    /// released at once afterwards.
     func setInGameHotkeys(_ active: Bool) {
         let settings = AppSettings.shared
         let wanted = (bookmark: active && settings.bookmarkHotkey, objectives: active && settings.objectiveHotkeys,
@@ -64,21 +113,23 @@ final class HotKeys {
         inGameWanted = wanted
         inGameIDs.forEach(unregister)
         inGameIDs = []
-        guard active else { return }
-        func add(_ keyCode: Int, _ action: @escaping @MainActor () -> Void) {
-            if let id = register(keyCode: UInt32(keyCode), modifiers: UInt32(controlKey | shiftKey), handler: action) {
+        // While a shortcut is being recorded nothing is held; `rebind` takes the keys afterwards.
+        guard active, !isSuspended else { return }
+        func add(_ action: HotkeyAction, _ handler: @escaping @MainActor () -> Void) {
+            let binding = settings.binding(action)
+            if let id = register(keyCode: UInt32(binding.keyCode), modifiers: binding.carbonModifiers, handler: handler) {
                 inGameIDs.append(id)
             }
         }
         if wanted.bookmark {
-            add(kVK_ANSI_B) { LiveEventLog.shared.addBookmark() }
+            add(.bookmark) { LiveEventLog.shared.addBookmark() }
         }
         if wanted.objectives {
-            add(kVK_ANSI_D) { LiveEventLog.shared.toggleObjectiveMark(baron: false) }
-            add(kVK_ANSI_N) { LiveEventLog.shared.toggleObjectiveMark(baron: true) }
+            add(.dragon) { LiveEventLog.shared.toggleObjectiveMark(baron: false) }
+            add(.baron) { LiveEventLog.shared.toggleObjectiveMark(baron: true) }
         }
         if wanted.timers {
-            add(kVK_ANSI_C) { CooldownTracker.shared.copyChatLine() }
+            add(.copyTimers) { CooldownTracker.shared.copyChatLine() }
         }
     }
 

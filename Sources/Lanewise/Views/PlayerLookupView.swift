@@ -4,6 +4,8 @@ struct PlayerLookupView: View {
     @Environment(PlayerLookupStore.self) private var lookup
     @Environment(GameMonitor.self) private var monitor
     @Environment(AppSettings.self) private var settings
+    /// Why Paste Lobby found nobody to look up.
+    @State private var pasteNote: String?
 
     var body: some View {
         @Bindable var lookup = lookup
@@ -19,14 +21,24 @@ struct PlayerLookupView: View {
                 if usesOPGG { regionPicker }
                 Button(pasted.count > 1 ? "Look Up \(pasted.count) Players" : "Look Up") { submit(pasted) }
                     .disabled(lookup.query.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Paste Lobby") { pasteLobby() }
+                    .help("Looks up every Riot ID in what you copied from the champ select chat")
             }
             .padding(10)
             .background(Palette.group, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .padding(.horizontal, 20)
             .padding(.top, 16)
 
-            shortcuts("Favourites", lookup.favorites, symbol: "star.fill")
-            shortcuts("Recent", lookup.recent.filter { !lookup.isFavorite($0) }, symbol: nil)
+            if let pasteNote {
+                Label(pasteNote, systemImage: "doc.on.clipboard")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.caution)
+                    .padding(.horizontal, 22)
+                    .padding(.top, 8)
+            }
+
+            shortcuts("Favourites", lookup.favorites, symbol: "star.fill", limit: PlayerLookupStore.maxFavorites)
+            shortcuts("Recent", lookup.recent.filter { !lookup.isFavorite($0) }, symbol: nil, limit: 6)
 
             if !lookup.lobby.isEmpty {
                 LobbySection()
@@ -38,18 +50,37 @@ struct PlayerLookupView: View {
         }
     }
 
+    /// Looks up whoever is in the text on the clipboard: the whole chat as it was copied, which a paste into the
+    /// one-line field above may cut down to its first line.
+    private func pasteLobby() {
+        let found = LobbyPaste.clipboard(NSPasteboard.general.string(forType: .string))
+        pasteNote = found.note
+        switch found {
+        case .empty, .noRiotIDs:
+            break
+        case .player(let riotID):
+            Task { await lookup.search(riotID) }
+        case .lobby(let riotIDs):
+            lookup.query = riotIDs.joined(separator: ", ")
+            Task { await lookup.searchLobby(riotIDs) }
+        }
+    }
+
     private func submit(_ pasted: [String]) {
+        pasteNote = nil
         Task {
             if pasted.count > 1 {
                 await lookup.searchLobby(pasted)
             } else {
-                await lookup.search()
+                // One Riot ID inside other text (a single line of the chat) is that player, not the whole line.
+                await lookup.search(pasted.first)
             }
         }
     }
 
-    /// A row of players one click away: the pinned ones, then the recent ones that aren't pinned.
-    @ViewBuilder private func shortcuts(_ title: String, _ riotIDs: [String], symbol: String?) -> some View {
+    /// A row of players one click away: every pinned one, then the latest ones that aren't pinned. A row longer than
+    /// the window scrolls sideways.
+    @ViewBuilder private func shortcuts(_ title: String, _ riotIDs: [String], symbol: String?, limit: Int) -> some View {
         if !riotIDs.isEmpty {
             HStack(spacing: 12) {
                 HStack(spacing: 3) {
@@ -57,11 +88,16 @@ struct PlayerLookupView: View {
                     Text(title).font(.system(size: 11))
                 }
                 .foregroundStyle(Palette.secondaryLabel)
-                ForEach(riotIDs.prefix(6), id: \.self) { riotID in
-                    Button(riotID) { Task { await lookup.search(riotID) } }
-                        .buttonStyle(.link)
-                        .font(.system(size: 12))
-                        .lineLimit(1)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(riotIDs.prefix(limit), id: \.self) { riotID in
+                            Button(riotID) { Task { await lookup.search(riotID) } }
+                                .buttonStyle(.link)
+                                .font(.system(size: 12))
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 22)

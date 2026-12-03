@@ -218,7 +218,7 @@ struct SpellTimersPanel: View {
             return "Click a spell when you see it cast. Timers are copied for you: paste them into team chat."
         }
         if settings.spellTimerHotkey {
-            return "Click a spell when you see it cast. ⌃⇧C copies the timers for team chat."
+            return "Click a spell when you see it cast. \(settings.binding(.copyTimers).label) copies the timers for team chat."
         }
         return "Click a spell when you see it cast"
     }
@@ -232,9 +232,10 @@ struct SpellTimersPanel: View {
 
         return Button {
             if let spell {
-                tracker.toggle(player: enemy, slot: slot, spell: spell, now: monitor.estimatedGameTime())
-                // With Copy timers as you mark them on, the clipboard now has the line for team chat.
-                tracker.playerChangedTimers()
+                let marked = tracker.toggle(player: enemy, slot: slot, spell: spell, now: monitor.estimatedGameTime())
+                // With Copy timers as you mark them on, the clipboard now has the line for team chat. Taking a mark
+                // back only shortens a line that is still there: it never replaces something copied since.
+                if marked { tracker.playerChangedTimers() } else { tracker.refreshClipboard() }
             }
         } label: {
             RemoteImage(url: DataDragon.shared.spellIcon(spell), shape: .rounded(6 * scale))

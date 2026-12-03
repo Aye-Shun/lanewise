@@ -112,6 +112,13 @@ extension DemoData {
         }
     }
 
+    /// Two ranked games the sample pretends Lanewise never saw, six days back (a day the sample log has no game on),
+    /// so the preview shows how the LP graph marks them.
+    static func unrecordedRankedGames(now: Date = Date()) -> [Date] {
+        let day = SessionStore.dayStart(at: now).addingTimeInterval(-6 * 86400)
+        return [day.addingTimeInterval(14 * 3600), day.addingTimeInterval(15 * 3600)]
+    }
+
     /// The sample session, newest first: today's five games, and twenty older ones over the last three weeks.
     static func sessionGames(now: Date = Date()) -> [SessionStore.Game] {
         let dayStart = SessionStore.dayStart(at: now)

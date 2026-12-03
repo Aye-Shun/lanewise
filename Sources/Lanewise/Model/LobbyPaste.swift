@@ -25,7 +25,10 @@ enum LobbyPaste {
         for match in pattern.matches(in: cleaned, range: range) {
             guard let nameRange = Range(match.range(at: 1), in: cleaned), let tagRange = Range(match.range(at: 2), in: cleaned) else { continue }
             // A timestamp or a colon from the chat line can sit in front of the name.
-            let name = cleaned[nameRange].trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ":[]()")))
+            let edges = CharacterSet.whitespaces.union(CharacterSet(charactersIn: ":[]()"))
+            let name = cleaned[nameRange].trimmingCharacters(in: edges)
+                .replacingOccurrences(of: "^\\d{1,2}:\\d{2}(:\\d{2})?\\s*(?i:am|pm)?\\]?\\s*", with: "", options: .regularExpression)
+                .trimmingCharacters(in: edges)
             guard !name.isEmpty else { continue }
             let riotID = "\(name)#\(cleaned[tagRange])"
             guard seen.insert(riotID.lowercased()).inserted else { continue }
@@ -37,4 +40,34 @@ enum LobbyPaste {
 
     /// More than one Riot ID: the text is a lobby, not a single player.
     static func isLobby(_ text: String) -> Bool { riotIDs(from: text).count > 1 }
+
+    /// What the clipboard holds, for the Paste Lobby button.
+    enum Clipboard: Equatable {
+        /// No text on it at all.
+        case empty
+        /// Text, but no Riot ID in it.
+        case noRiotIDs
+        case player(String)
+        case lobby([String])
+
+        /// What to tell the player when there is nobody to look up.
+        var note: String? {
+            switch self {
+            case .empty: "There is no text on the clipboard. In champ select, select the chat's lines and press ⌘C first."
+            case .noRiotIDs: "No Riot IDs in what you copied. In champ select, select the chat's “joined the lobby” lines and press ⌘C first."
+            case .player, .lobby: nil
+            }
+        }
+    }
+
+    /// Reads what was copied. Going through the clipboard, not the one-line search field, keeps every line of the chat.
+    static func clipboard(_ text: String?) -> Clipboard {
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .empty }
+        let found = riotIDs(from: text)
+        switch found.count {
+        case 0: return .noRiotIDs
+        case 1: return .player(found[0])
+        default: return .lobby(found)
+        }
+    }
 }

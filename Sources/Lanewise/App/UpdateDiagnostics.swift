@@ -80,6 +80,28 @@ enum UpdateDiagnostics {
             && !AppUpdater.shouldAnnounce("1.4.0", lastAnnounced: nil, enabled: false)
         check("update notification", announces && silent, "a new version is announced once; the same one again, or with the setting off, isn't")
 
+        // The automatic check: a day after an answer, an hour after a failure.
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let never: Bool = AppUpdater.isDue(now: now, lastChecked: nil, retryAfter: nil)
+        let recent: Bool = AppUpdater.isDue(now: now, lastChecked: now.addingTimeInterval(-3600), retryAfter: nil)
+        let yesterday: Bool = AppUpdater.isDue(now: now, lastChecked: now.addingTimeInterval(-25 * 3600), retryAfter: nil)
+        let failedJustNow: Bool = AppUpdater.isDue(now: now, lastChecked: nil, retryAfter: now.addingTimeInterval(AppUpdater.retryInterval - 60))
+        let failedLongAgo: Bool = AppUpdater.isDue(now: now, lastChecked: nil, retryAfter: now.addingTimeInterval(-60))
+        check("update check timing", never && !recent && yesterday && !failedJustNow && failedLongAgo,
+              "due when never checked \(never), an hour after an answer \(recent), a day after \(yesterday); after a failure it waits "
+              + "\(Int(AppUpdater.retryInterval / 60)) minutes (\(failedJustNow) before, \(failedLongAgo) after), not a day")
+
+        // A version that asks for a newer macOS than this Mac has isn't installed over one that runs.
+        func system(_ major: Int, _ minor: Int, _ patch: Int = 0) -> OperatingSystemVersion {
+            OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: patch)
+        }
+        let runs: Bool = AppUpdateInstaller.runs(on: system(14, 0), minimum: "14.0") && AppUpdateInstaller.runs(on: system(15, 1), minimum: "14.0")
+            && AppUpdateInstaller.runs(on: system(14, 2, 1), minimum: "14.2") && AppUpdateInstaller.runs(on: system(14, 0), minimum: nil)
+            && AppUpdateInstaller.runs(on: system(14, 0), minimum: "14")
+        let tooOld: Bool = !AppUpdateInstaller.runs(on: system(13, 6), minimum: "14.0") && !AppUpdateInstaller.runs(on: system(14, 1), minimum: "14.2")
+            && !AppUpdateInstaller.runs(on: system(14, 6), minimum: "15")
+        check("update macOS minimum", runs && tooOld, "14.0 runs on 14.0 and 15.1, nothing asked runs anywhere: \(runs); 14.0 on 13.6 and 15 on 14.6 don't: \(tooOld)")
+
         // The real thing, read only: nothing is saved and nothing is downloaded.
         do {
             if let latest = try await AppUpdater.fetchLatest(current: "0.0.1") {
@@ -116,12 +138,13 @@ enum UpdateDiagnostics {
             try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)
         }
         /// Tries an install and says how it ended: the version installed, or the error.
-        func attempt(_ zip: String, id: String?, newerThan current: String) async -> Result<String, Error> {
+        func attempt(_ zip: String, id: String?, newerThan current: String,
+                     macOS: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) async -> Result<String, Error> {
             do {
                 let work = try workDirectory()
                 defer { try? files.removeItem(at: work) }
                 let installed = try await AppUpdateInstaller.install(zip: URL(fileURLWithPath: zip), replacing: target, workDirectory: work,
-                                                                     bundleID: id, newerThan: current)
+                                                                     bundleID: id, newerThan: current, macOS: macOS)
                 return .success(installed)
             } catch {
                 return .failure(error)
@@ -147,6 +170,12 @@ enum UpdateDiagnostics {
         if case .wrongApp? = refusal(foreign) { wrongApp = true }
         check("update refuses another app", wrongApp && version(target) == before, refusal(foreign)?.localizedDescription ?? "it was installed")
 
+        // A version this Mac is too old for is refused (the bundle asks for macOS 14; this pretends to be 13.6).
+        let old = await attempt(zipPath, id: bundleID, newerThan: before, macOS: OperatingSystemVersion(majorVersion: 13, minorVersion: 6, patchVersion: 0))
+        var needsNewer = false
+        if case .needsNewerMacOS? = refusal(old) { needsNewer = true }
+        check("update refuses a version this Mac can't run", needsNewer && version(target) == before, refusal(old)?.localizedDescription ?? "it was installed")
+
         // The real install: the new version takes the installed copy's place, signature intact.
         let installed = await attempt(zipPath, id: bundleID, newerThan: before)
         let after = version(target)
@@ -164,5 +193,67 @@ enum UpdateDiagnostics {
         var stale = false
         if case .notNewer? = refusal(again) { stale = true }
         check("update refuses the same version", stale && version(target) == after, refusal(again)?.localizedDescription ?? "it was installed again")
+
+        relaunchTest()
+    }
+
+    /// The script that reopens Lanewise after an update, with stand-ins: folders for the apps, and in place of `open` a
+    /// script that "opens" only an app with a file named `opens` in it, and writes down what it was asked.
+    @MainActor
+    private static func relaunchTest() {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("lanewise-relaunch-\(UUID().uuidString)", isDirectory: true)
+        defer { try? files.removeItem(at: root) }
+        let log = root.appendingPathComponent("opened.log")
+        let opener = root.appendingPathComponent("open.sh")
+        /// A process that has already ended, for the script to wait on.
+        func endedProcess() -> Int32 {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+            try? process.run()
+            process.waitUntilExit()
+            return process.processIdentifier
+        }
+        /// Lays out an installed app (new) and the folder with the previous one, runs the script, and reports.
+        func run(_ name: String, newOpens: Bool) -> (app: URL, work: URL, opened: [String]) {
+            let app = root.appendingPathComponent("\(name)/Lanewise.app", isDirectory: true)
+            let work = root.appendingPathComponent("\(name)/work", isDirectory: true)
+            let previous = work.appendingPathComponent("previous.app", isDirectory: true)
+            try? files.createDirectory(at: app, withIntermediateDirectories: true)
+            try? files.createDirectory(at: previous, withIntermediateDirectories: true)
+            try? Data("new".utf8).write(to: app.appendingPathComponent("version"))
+            try? Data("old".utf8).write(to: previous.appendingPathComponent("version"))
+            try? Data().write(to: previous.appendingPathComponent("opens"))
+            if newOpens { try? Data().write(to: app.appendingPathComponent("opens")) }
+            try? files.removeItem(at: log)
+            if let process = try? AppUpdater.startRelaunch(app, cleanup: work, pid: endedProcess(), opener: opener.path) {
+                process.waitUntilExit()
+            }
+            let opened = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+            return (app, work, opened)
+        }
+        func installed(_ app: URL) -> String { (try? String(contentsOf: app.appendingPathComponent("version"), encoding: .utf8)) ?? "nothing" }
+        do {
+            try files.createDirectory(at: root, withIntermediateDirectories: true)
+            let script = "#!/bin/sh\necho \"$*\" >> \"\(log.path)\"\n[ -e \"$1/opens\" ]\n"
+            try Data(script.utf8).write(to: opener)
+            try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: opener.path)
+        } catch {
+            check("update reopens", false, "couldn't set up: \(error.localizedDescription)")
+            return
+        }
+
+        // The usual case: the new version opens, and the folder with the old copy goes.
+        let fine = run("fine", newOpens: true)
+        let fineOK: Bool = installed(fine.app) == "new" && !files.fileExists(atPath: fine.work.path) && fine.opened == [fine.app.path]
+        check("update reopens", fineOK, "the new version was opened \(fine.opened.count) time(s), is still in place (\(installed(fine.app))), "
+              + "and the old copy's folder is \(files.fileExists(atPath: fine.work.path) ? "STILL THERE" : "gone")")
+
+        // The new version won't open: the old copy goes back where it was and is opened, told to say what happened.
+        let broken = run("broken", newOpens: false)
+        let expected: [String] = [broken.app.path, "\(broken.app.path) --args \(AppUpdater.rolledBackFlag)"]
+        let brokenOK: Bool = installed(broken.app) == "old" && !files.fileExists(atPath: broken.work.path) && broken.opened == expected
+        check("update puts the old version back", brokenOK, "a new version that wouldn't open was replaced by the \(installed(broken.app)) one, "
+              + "which was opened with \(broken.opened.last?.components(separatedBy: " ").last ?? "nothing"); asked to open \(broken.opened.count) time(s)")
     }
 }

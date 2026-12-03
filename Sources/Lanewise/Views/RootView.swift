@@ -74,10 +74,42 @@ final class Navigation {
     var championsMode: GameMode = .summonersRift
     /// The TFT comp that's open (nil follows the top of the list).
     var selectedDeck: String?
+    /// TFT Comps: which list is showing, what is typed in its search field, and the unit and the item that are open
+    /// (nil follows the top of the list).
+    var tftTab: TFTTab = .comps
+    var tftQuery = ""
+    var selectedTFTUnit: String?
+    var selectedTFTItem: String?
 
-    /// Opens a champion's page on the Champions screen, in `position` or the role it's played most.
+    /// Opens a comp, a unit or an item on the TFT Comps screen, with the list unfiltered so it can be seen in it.
+    func showTFTDeck(_ id: String) {
+        tftTab = .comps
+        tftQuery = ""
+        selectedDeck = id
+    }
+
+    func showTFTUnit(_ key: String) {
+        tftTab = .units
+        tftQuery = ""
+        selectedTFTUnit = key
+    }
+
+    func showTFTItem(_ id: String) {
+        tftTab = .items
+        tftQuery = ""
+        selectedTFTItem = id
+    }
+
+    /// Opens a champion's page on the Champions screen, in `position` or the role it's played most. A role OP.GG
+    /// doesn't list the champion in (one you played off-role) has no page, so that opens its usual role too.
     func showChampion(_ champion: Int, position: MetaPosition? = nil) {
-        guard let role = position ?? MetaStore.shared.primaryPositions[champion] else { return }
+        let store = MetaStore.shared
+        var wanted = position
+        if let asked = position, !store.laneMeta.isEmpty, store.laneMetaEntry(champion, asked) == nil,
+           let usual = store.primaryPositions[champion] {
+            wanted = usual
+        }
+        guard let role = wanted ?? store.primaryPositions[champion] else { return }
         selectedChampion = ChampionRef(champion: champion, position: role)
         championsRole = role
         championsQuery = ""
@@ -305,7 +337,7 @@ struct RootView: View {
             Toggle(isOn: $settings.overlayEnabled) {
                 Label("Overlay", systemImage: "rectangle.inset.topright.filled")
             }
-            .help("Show or hide panels in game (⌃⇧O)")
+            .help("Show or hide panels in game (\(settings.binding(.overlay).label))")
 
             if overlay.isMoveMode {
                 Button("Done") { overlay.isMoveMode = false }
@@ -316,7 +348,7 @@ struct RootView: View {
                 } label: {
                     Label("Arrange Panels", systemImage: "rectangle.3.group")
                 }
-                .help("Show every panel so you can drag it into place (⌃⇧M)")
+                .help("Show every panel so you can drag it into place (\(settings.binding(.arrange).label))")
             }
 
             Menu {

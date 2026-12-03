@@ -25,7 +25,7 @@ struct ObjectiveTimersPanel: View {
                 }
             }
         } else if overlay.isMoveMode {
-            PanelNote(text: "Dragon, Baron and inhibitor timers show here on Summoner's Rift.")
+            PanelNote(text: "Dragon, Void Grubs, Herald, Baron and inhibitor timers show here on Summoner's Rift.")
         }
     }
 
@@ -81,6 +81,8 @@ struct ObjectiveTimersPanel: View {
         case .dragon: return ("Dragon", "flame.fill", Palette.caution)
         case .elder: return ("Elder Dragon", "flame.fill", Palette.tile(.objectives))
         case .baron: return ("Baron", "crown.fill", Palette.tile(.objectives))
+        case .voidgrubs: return ("Void Grubs", "ladybug.fill", Palette.tile(.objectives))
+        case .herald: return ("Rift Herald", "eye.fill", Palette.tile(.objectives))
         case .inhibitor(let structure, let blueSide):
             // Barracks_T1_L1: T1 is the blue side's, then the lane (L top, C mid, R bot).
             let lanes = ["L": "top", "C": "mid", "R": "bot"]
@@ -93,10 +95,13 @@ struct ObjectiveTimersPanel: View {
 
     private static func help(_ timer: ObjectiveTimer, canMark: Bool) -> String {
         let text: String
-        switch timer.reason {
-        case .firstSpawn: text = "First spawn at \(Format.clock(timer.readyAt))."
-        case .respawn(let killedAt, _): text = "Killed at \(Format.clock(killedAt)); back at \(Format.clock(timer.readyAt))."
-        case .manual: return "Marked by you; back at \(Format.clock(timer.readyAt)). Click to remove the mark."
+        switch (timer.kind, timer.reason) {
+        case (.voidgrubs, _): return "Void Grubs spawn once, at \(Format.clock(timer.readyAt)). This row goes when they do."
+        case (.herald, _):
+            return "The Rift Herald spawns once, at \(Format.clock(timer.readyAt)), and leaves at \(Format.clock(ObjectiveTimers.Times.heraldDespawn)). This row goes when it is taken."
+        case (_, .firstSpawn): text = "First spawn at \(Format.clock(timer.readyAt))."
+        case (_, .respawn(let killedAt, _)): text = "Killed at \(Format.clock(killedAt)); back at \(Format.clock(timer.readyAt))."
+        case (_, .manual): return "Marked by you; back at \(Format.clock(timer.readyAt)). Click to remove the mark."
         }
         return canMark ? text + " Click to mark a kill you saw that the feed hasn't shown." : text
     }
@@ -239,6 +244,8 @@ enum ObjectiveDiagnostics {
                 case .dragon: name = "dragon"
                 case .elder: name = "elder"
                 case .baron: name = "baron"
+                case .voidgrubs: name = "void grubs"
+                case .herald: name = "herald"
                 case .inhibitor(let structure, _): name = structure
                 }
                 let why: String
@@ -261,7 +268,18 @@ enum ObjectiveDiagnostics {
         check("preview dragon", readyAt(demo, .dragon) == 1018 && dragonIn == 146,
               "back at \(Format.clock(readyAt(demo, .dragon) ?? 0)), \(Format.clock(dragonIn)) from now")
         check("preview baron", readyAt(demo, .baron) == 1200, "first spawn at \(Format.clock(readyAt(demo, .baron) ?? 0))")
-        check("preview rows", demo.count == 2, "\(demo.count) rows, no inhibitors")
+        check("preview rows", demo.count == 3 && readyAt(demo, .herald) == 900, "\(demo.count) rows (the Herald is up at 14:32), no inhibitors")
+
+        // The Baron pit before Baron: Void Grubs until they spawn at 8:00, then the Herald until it is taken or leaves at 19:45.
+        func pit(_ entries: [Entry], at now: Double) -> [ObjectiveTimer.Kind] {
+            ObjectiveTimers.compute(entries, now: now, mode: .summonersRift).map(\.kind).filter { $0 == .voidgrubs || $0 == .herald }
+        }
+        let heraldKill = Entry(id: 40, kind: .herald, time: 950, byAlly: true)
+        let pitRows: [[ObjectiveTimer.Kind]] = [pit([], at: 0), pit([], at: 479), pit([], at: 480), pit([], at: 1184), pit([], at: 1185), pit([heraldKill], at: 1000)]
+        let pitExpected: [[ObjectiveTimer.Kind]] = [[.voidgrubs], [.voidgrubs], [.herald], [.herald], [], []]
+        let grubs = ObjectiveTimers.compute([], now: 0, mode: .summonersRift).first { $0.kind == .voidgrubs }
+        let pitOK: Bool = pitRows == pitExpected && grubs?.readyAt == 480 && grubs.flatMap { ObjectiveTimers.markAction(for: $0, now: 500) } == nil
+        check("baron pit", pitOK, "Void Grubs until 8:00, then the Herald (spawn 15:00) until 19:45 or until the feed says it was taken; neither can be marked")
 
         // First spawns, and no rows outside Summoner's Rift.
         let start = ObjectiveTimers.compute([], now: 0, mode: .summonersRift)
@@ -378,7 +396,7 @@ enum ObjectiveDiagnostics {
             alerts.check(ObjectiveTimers.compute(LiveEventLog.shared.entries, now: Double(tick), mode: .summonersRift), now: Double(tick), lead: 30)
         }
         let times = played.map { Format.clock(Double($0.0)) }
-        check("sound once", played.map { $0.0 } == [988, 1170], "30 s lead over 10 minutes of preview clock: \(played.count) sounds, at \(times.joined(separator: " and ")) (Dragon back at 16:58, Baron at 20:00)")
+        check("sound once", played.map { $0.0 } == [872, 988, 1170], "30 s lead over 10 minutes of preview clock: \(played.count) sounds, at \(times.joined(separator: ", ")) (the Herald at 15:00, Dragon back at 16:58, Baron at 20:00)")
         alerts.reset()
         let afterReset = alerts.check(demo, now: 990, lead: 30)
         check("sound reset", afterReset == 1, "\(afterReset) sound for the same Dragon after a reset (a new game)")

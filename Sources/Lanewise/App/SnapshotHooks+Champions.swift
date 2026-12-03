@@ -29,6 +29,8 @@ extension SnapshotHooks {
                 urls += runes.map { DataDragon.shared.runeIcon($0) }
                 urls += (meta.spells?.ids ?? []).map { DataDragon.shared.spellIcon(DataDragon.shared.spell($0)) }
                 urls += meta.hardestMatchups.map { DataDragon.shared.championIcon($0.championId) }
+                urls += meta.strongAgainst.map { DataDragon.shared.championIcon($0.championId) }
+                urls += (meta.synergies?.byRole ?? []).flatMap(\.partners).map { DataDragon.shared.championIcon($0.synergyChampionId) }
             }
         }
         let warm = Set(urls.compactMap { $0 })

@@ -134,12 +134,38 @@ struct PanelChrome<Content: View>: View {
         case .hud:
             // A fixed hint (it doesn't change with Tab, so the tile never resizes). Only on Summoner's Rift, where this
             // tile is up without Tab: in ARAM Mayhem it holds just the augments, which show with Tab or on the loading screen.
-            if monitor.gameMode.isRift, AppSettings.shared.enabledPanels.contains(where: { [.gold, .build].contains($0) }) {
-                Text("Tab: gold, item").sfont(10).foregroundStyle(Palette.secondaryLabel).lineLimit(1).layoutPriority(-1)
+            // A fresh item note takes the hint's place for a moment: the header is one line either way.
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                if let note = ItemAlerts.shared.note(at: context.date) {
+                    ItemNoteLabel(note: note)
+                } else if monitor.gameMode.isRift, AppSettings.shared.enabledPanels.contains(where: { [.gold, .build].contains($0) }) {
+                    Text("Tab: gold, item").sfont(10).foregroundStyle(Palette.secondaryLabel).lineLimit(1)
+                }
             }
+            .layoutPriority(-1)
         case .hudTab:
             EmptyView()
         }
+    }
+}
+
+/// "Yasuo finished Infinity Edge", as small as the header: their portrait, the item and its name.
+struct ItemNoteLabel: View {
+    @Environment(\.overlayScale) private var scale
+    let note: ItemAlerts.Note
+
+    var body: some View {
+        let name = DataDragon.shared.item(note.item)?.name ?? "an item"
+        let who = DataDragon.shared.champion(note.champion)?.name ?? "Your lane opponent"
+        HStack(spacing: 3 * scale) {
+            Avatar(champion: note.champion, size: 14, ally: false)
+            RemoteImage(url: DataDragon.shared.itemIcon(note.item), shape: .rounded(3 * scale))
+                .frame(width: 14 * scale, height: 14 * scale)
+            Text(name).sfont(10, .medium).foregroundStyle(.white).lineLimit(1)
+        }
+        .layoutPriority(-1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(who) finished \(name)")
     }
 }
 
