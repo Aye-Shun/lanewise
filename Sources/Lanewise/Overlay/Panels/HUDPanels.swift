@@ -184,8 +184,8 @@ struct SpellTimersPanel: View {
                                 // Never taller than the spell icons beside it, so a marked spell doesn't move the rows.
                                 if !back.isEmpty {
                                     Text(back.joined(separator: " · "))
-                                        .font(.numeral(9 * scale, .semibold))
-                                        .foregroundStyle(Palette.secondaryLabel)
+                                        .font(.numeral(10 * scale, .bold))
+                                        .foregroundStyle(Palette.label.opacity(0.9))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.75)
                                         .help("The game time the spell is back: what to type in chat")
