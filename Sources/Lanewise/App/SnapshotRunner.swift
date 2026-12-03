@@ -517,10 +517,10 @@ extension SnapshotRunner.Delegate {
         let gold: String = TFTRecipes.plain("Attacks have a chance to drop 1 gold.<br><br>Gold generated this game: ? %i:gold<br><br><i>Unique</i>")
         let beast: String = TFTRecipes.plain("Gain XP equal to 20% of your Player Health (?? XP).")
         let pan: String = TFTRecipes.plain("...why else would it be here?")
-        let textOK: Bool = stat == "+10% Attack Damage" && blade == "Gain 15% additional Attack Damage from all sources."
+        let tooltipOK: Bool = stat == "+10% Attack Damage" && blade == "Gain 15% additional Attack Damage from all sources."
             && hats == "The holder dons a Hat on each takedown." && gold == "Attacks have a chance to drop 1 gold.\n\nUnique"
             && beast == "Gain XP equal to 20% of your Player Health." && pan == "...why else would it be here?"
-        check("TFT item text", textOK, "a component reads \"\(stat)\"; counters the game keeps are left out; a real question stays: \"\(pan)\"")
+        check("TFT item text", tooltipOK, "a component reads \"\(stat)\"; counters the game keeps are left out; a real question stays: \"\(pan)\"")
 
         // A unit's builds: most played first whatever order they came in, a share of the unit's games each, and the
         // single items counted once per build.
