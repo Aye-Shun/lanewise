@@ -517,7 +517,11 @@ extension SnapshotRunner.Delegate {
         let gold: String = TFTRecipes.plain("Attacks have a chance to drop 1 gold.<br><br>Gold generated this game: ? %i:gold<br><br><i>Unique</i>")
         let beast: String = TFTRecipes.plain("Gain XP equal to 20% of your Player Health (?? XP).")
         let pan: String = TFTRecipes.plain("...why else would it be here?")
-        let tooltipOK: Bool = stat == "+10% Attack Damage" && blade == "Gain 15% additional Attack Damage from all sources."
+        let lich: String = TFTRecipes.plain("The holder’s first attack after each Ability cast deals ? bonus magic damage.<br><br>Damage increases based on Stage.")
+        let aegis: String = TFTRecipes.plain("Every 2.5 seconds, steal 3 Armor from enemies within 1-hex and heal ? of the holder's Armor.")
+        let amountOK: Bool = lich == "The holder’s first attack after each Ability cast deals some bonus magic damage.\n\nDamage increases based on Stage."
+            && aegis.hasSuffix("and heal some of the holder's Armor.")
+        let tooltipOK: Bool = amountOK && stat == "+10% Attack Damage" && blade == "Gain 15% additional Attack Damage from all sources."
             && hats == "The holder dons a Hat on each takedown." && gold == "Attacks have a chance to drop 1 gold.\n\nUnique"
             && beast == "Gain XP equal to 20% of your Player Health." && pan == "...why else would it be here?"
         check("TFT item text", tooltipOK, "a component reads \"\(stat)\"; counters the game keeps are left out; a real question stays: \"\(pan)\"")
@@ -1507,9 +1511,73 @@ extension SnapshotRunner.Delegate {
               && arrived.solo == missing.solo && waits.first == 0 && waits.count >= 3,
               "kept as not loaded and asked for again after \(waits.dropFirst().map(String.init).joined(separator: ", ")) s; \(arrived.matches.count) game once it arrives")
 
+        func page(_ id: Int, _ name: String?, deletable: Bool? = true) -> LCUPerkPage { LCUPerkPage(id: id, name: name, isEditable: deletable, isDeletable: deletable) }
+
+        // The same for the ranks: no answer is not "Unranked", it is asked for again, and a history that arrives
+        // first doesn't mark the ranks as loaded.
+        let summonerB = LCUSummoner(puuid: "q", gameName: "B", tagLine: "2", summonerLevel: 120, profileIconId: 1)
+        let rankless = PlayerProfile(puuid: "q", summoner: summonerB, solo: nil, flex: nil, matches: [], mastery: nil,
+                                     historyLoaded: false, rankLoaded: false)
+        let historyFirst: PlayerProfile = rankless.withHistory([match(2, win: false)])
+        let ranked: PlayerProfile = historyFirst.withRanks(solo: theirs, flex: nil)
+        check("rank that failed to load", !rankless.isComplete && historyFirst.historyLoaded && !historyFirst.rankLoaded && !historyFirst.isComplete
+              && ranked.isComplete && ranked.solo == theirs && ranked.matches.count == 1,
+              "no ranks and no history: asked again; history alone doesn't finish it: \(!historyFirst.isComplete); with the ranks it does: \(ranked.isComplete)")
+
+        // Season win rates from OP.GG (off unless turned on): OP.GG's wins and losses stand in only where the client
+        // gave no losses, and only when they can be this season's.
+        func opgg(_ wins: Int, _ losses: Int) -> RankInfo { RankInfo(tier: "PLATINUM", division: "I", leaguePoints: 5, wins: wins, losses: losses) }
+        let merged: RankInfo? = theirs.withSeasonRecord(from: opgg(118, 101))
+        let lastSeason: RankInfo? = theirs.withSeasonRecord(from: opgg(200, 180))
+        let farBehind: RankInfo? = theirs.withSeasonRecord(from: opgg(40, 30))
+        let noLosses: RankInfo? = theirs.withSeasonRecord(from: opgg(110, 0))
+        let ownRecord: RankInfo? = mine.withSeasonRecord(from: opgg(60, 50))
+        let seasonOK: Bool = merged?.wins == 118 && merged?.losses == 101 && merged?.tier == "EMERALD" && merged?.division == "II"
+            && Format.percent(merged?.winrate) == "54%" && lastSeason == nil && farBehind == nil && noLosses == nil && ownRecord == nil
+        let needsRecord: Bool = GameMonitor.lacksSeasonRecord(ranked) && !GameMonitor.lacksSeasonRecord(rankless)
+        let seasonOff: Bool = UserDefaults.standard.object(forKey: "seasonRecordsFromOPGG") != nil || !AppSettings.shared.seasonRecordsFromOPGG
+        check("season record from OP.GG", seasonOK && needsRecord && seasonOff,
+              "118 and 101 on OP.GG for the client's 120 wins: \(Format.percent(merged?.winrate)) at the client's rank; more wins than the client counts, under half of them, no losses, or your own record: not used; off until you turn it on: \(seasonOff)")
+
+        // What Copy Diagnostics says about loading a game's players and about a rune import: counts, no names.
+        var tally = ProfileLoadTally()
+        tally.add(first: ranked, last: ranked, isMe: false)
+        tally.add(first: rankless, last: ranked, isMe: false)
+        tally.add(first: rankless, last: historyFirst, isMe: false)
+        tally.add(first: nil, last: nil, isMe: false)
+        let own = PlayerProfile(puuid: "me", summoner: summonerB, solo: mine, flex: nil, matches: [], mastery: nil)
+        tally.add(first: own, last: own, isMe: true)
+        let tallyOK: Bool = tally.asked == 5 && tally.failed == 1 && tally.rankLate == 1 && tally.rankMissing == 1 && tally.historyLate == 2
+            && tally.historyMissing == 0 && tally.othersRanked == 2 && tally.othersWithLosses == 0 && tally.ownLossesReported == true
+        let log = ActivityLog(defaults: nil)
+        for index in 0..<(ActivityLog.limit + 5) { log.record("line \(index)") }
+        let kept: [String] = log.all
+        let logOK: Bool = kept.count == ActivityLog.limit && kept.first?.hasSuffix("line 5") == true && kept.last?.hasSuffix("line \(ActivityLog.limit + 4)") == true
+            && DiagnosticsReport.activity([]).contains("none recorded") && DiagnosticsReport.activity(kept).contains("line 5")
+        let census: String = RunePageWriter.census([page(1, "Lanewise: Ahri"), page(2, "My Karthus"), page(50, "Preset", deletable: false)], own: 1)
+        check("diagnostics log", tallyOK && logOK && census == "3 pages (1 Lanewise's, 1 yours, 1 presets)" && SeasonLookupTally(asked: 9, used: 7, notUsable: 1, failed: 1).summary.contains("9 asked, 7 used"),
+              "\(tally.summary) | the last \(kept.count) lines are kept | \(census)")
+
+        // Another account signs in on this Mac: nothing of the last one is kept while the new answers are awaited, and
+        // its games stay out of this account's calendar.
+        let accounts = AccountStore()
+        accounts.loadDemo()
+        let firstSignIn: Bool = !accounts.adopt(account: "a") && accounts.soloRank != nil
+        let sameAgain: Bool = !accounts.adopt(account: "a") && accounts.soloRank != nil
+        let switched: Bool = accounts.adopt(account: "b") && accounts.soloRank == nil
+        let noon = Date(timeIntervalSince1970: 1_800_000_900)
+        func played(_ id: Int, by puuid: String?) -> SessionStore.Game {
+            SessionStore.Game(id: id, endedAt: noon.addingTimeInterval(-60), championId: 103, queueId: 420, win: true, remake: false, lpDelta: 20,
+                              kills: 0, deaths: 0, assists: 0, cs: 0, durationSec: 1800, visionScore: nil, damage: nil, puuid: puuid)
+        }
+        let logged: [SessionStore.Game] = [played(1, by: "a"), played(2, by: "b"), played(3, by: nil)]
+        let thisAccount = WinCalendar(history: [], session: logged.filter { $0.belongs(to: "a") }, now: noon)
+        let dayGames: Int = thisAccount.tally(thisAccount.today)?.games ?? 0
+        check("another account on this Mac", firstSignIn && sameAgain && switched && dayGames == 2,
+              "the last account's rank is dropped when another signs in: \(switched); the calendar counts this account's games and the ones logged before accounts were kept: \(dayGames) of \(logged.count)")
+
         // Rune pages: every page named for Lanewise is replaced, whichever account's saved id this Mac holds; a preset
         // page and the player's own pages never are.
-        func page(_ id: Int, _ name: String?, deletable: Bool? = true) -> LCUPerkPage { LCUPerkPage(id: id, name: name, isEditable: deletable, isDeletable: deletable) }
         let pages: [LCUPerkPage] = [page(1, "Lanewise: Ahri"), page(2, "My Karthus"), page(3, "Lanewise: Zed pro"), page(4, "Recall: Lux"),
                                     page(5, "Recall: Jinx"), page(6, "Lanewise: preset", deletable: false), page(7, nil)]
         let other: [Int] = RunePageWriter.ownPages(pages, savedID: 999).map(\.id)

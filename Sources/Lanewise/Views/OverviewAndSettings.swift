@@ -294,6 +294,15 @@ struct GeneralSettings: View {
             }
 
             Section {
+                Toggle("Season win rates from OP.GG", isOn: $settings.seasonRecordsFromOPGG)
+            } header: {
+                Text("Players in your game")
+            } footer: {
+                Text("League tells Lanewise how many ranked games the other players won, but not how many they lost, so their season win rate is unknown. With this on, Lanewise asks OP.GG for each of them once the game has started (never in champ select), which sends their Riot IDs and your region to OP.GG. OP.GG's numbers can be a few games behind; a record that can't be this season's is left out.")
+                    .foregroundStyle(Palette.secondaryLabel)
+            }
+
+            Section {
                 Picker("Region when League isn't running", selection: Binding(
                     get: { settings.lookupRegion },
                     set: { settings.lookupRegion = $0 }
@@ -598,14 +607,14 @@ struct PrivacySettings: View {
     private let rows: [(String, String, String)] = [
         ("desktopcomputer", "Player data", "Read from your League client on this Mac, including your friends list, only to spot duo partners in your games. Your client credentials never leave it."),
         ("hexagon", "TFT comps", "OP.GG's public comps and item recipes, and Riot's names and icons, loaded when you open TFT Comps. Opening a unit or an item there asks OP.GG for its item statistics, which sends that unit's or item's id. The same for everyone: nothing about you is sent, and no TFT game is read."),
-        ("globe", "Builds and opponents", "From OP.GG's public API. Champion names, roles, game mode and your rank tier. For top players' builds, the region you pick in Settings and the Riot IDs of the players on OP.GG's public champion leaderboard (nobody from your games). The Riot ID and region you search, only when you look a player up without League running."),
+        ("globe", "Builds and opponents", "From OP.GG's public API. Champion names, roles, game mode and your rank tier. For top players' builds, the region you pick in Settings and the Riot IDs of the players on OP.GG's public champion leaderboard (nobody from your games). The Riot ID and region you search, only when you look a player up without League running. The Riot IDs of the other players in your game, only if you turn on Season win rates from OP.GG (it is off unless you do)."),
         ("photo.on.rectangle", "Icons and game data", "From Riot's Data Dragon, plus a few rune icons from CommunityDragon."),
-        ("square.and.pencil", "Changes to your client", "Its own \"Lanewise: <champion>\" rune page and item set, and your summoner spells, when you lock in (each has its own switch); the rune page when you click Apply to Client; a top player's build as its own rune page and item set (or just the item set) when you click \"Use these runes and items\"; and accepting a match when auto-accept is on. Your other pages and sets are never touched. No accounts, no tracking."),
+        ("square.and.pencil", "Changes to your client", "Its own \"Lanewise: <champion>\" rune page and item set, and your summoner spells, when you lock in (each has its own switch); the rune page when you click Apply to Client; a top player's build as its own rune page and item set (or just the item set) when you click \"Use these runes and items\"; and accepting a match when auto-accept is on. One of your own rune pages is replaced only if you turn on \"Replace one of my rune pages when none is free\" and League has no free slot. Your other pages and sets are never touched. No accounts, no tracking."),
         ("internaldrive", "Game timelines and results", "Game timelines and your recent results (for the session and Progress) are stored on this Mac, never sent anywhere. The last 50 timelines and 300 results are kept; turn timelines off in General settings."),
         ("bubble.left", "Discord status", "Off unless you turn it on; sent only to the Discord app on this Mac."),
         ("arrow.down.circle", "Updates", "Lanewise asks GitHub for its latest release, once a day at most (turn that off in General settings), and downloads a new version from there only when you click Update. Nothing about you or your games is sent."),
         ("doc.on.clipboard", "Your clipboard", "Written when you mark an enemy spell (the timers, to paste outside the game, unless you turn that off) and when you click a Copy button. Read only when you click Paste Lobby in Player Lookup, to find the Riot IDs in what you copied from the lobby's chat; nothing else on it is kept or sent."),
-        ("stethoscope", "Diagnostics", "Copy Diagnostics puts a description of your screens, windows and settings on the clipboard, and nowhere else. It has no Riot ID and no player names in it."),
+        ("stethoscope", "Diagnostics", "Copy Diagnostics puts a description of your screens, windows and settings on the clipboard, and nowhere else, with the last 80 steps Lanewise took with League (phases, how many players loaded, what a rune import found and did), which are kept on this Mac. It has no Riot ID, no player names and no champions in it."),
     ]
 
     var body: some View {
@@ -629,6 +638,14 @@ struct PrivacySettings: View {
 
 struct ReleaseNotesView: View {
     private let releases: [(String, [String])] = [
+        ("1.6.2", [
+            "A rank that League didn't send no longer shows as Unranked: it is asked for again, and says Couldn't load if it still doesn't come",
+            "Season win rates from OP.GG (Settings, off by default): League gives other players' ranked wins but not their losses, so Lanewise can ask OP.GG for both once the game has started. It sends their Riot IDs to OP.GG, which is why it is yours to turn on",
+            "Players shows the season under each rank: the win rate where it is known, otherwise the wins",
+            "Copy Diagnostics now includes the last steps Lanewise took with League: phases, how a game's players loaded, and what each rune import found and did. Counts and outcomes only, no names",
+            "Signing in to another account drops the last account's rank, champions and mastery at once, and the Progress calendar no longer counts another account's games",
+            "Four Teamfight Tactics item descriptions no longer show a stray question mark",
+        ]),
         ("1.6.1", [
             "Spell Timers shows the game time each marked spell is back, under the enemy's name, so you can type it to your team",
             "The copied timers were never going to paste into League's chat: the game ignores text copied outside it. Lanewise no longer says they will; the copy is for Discord or another app",

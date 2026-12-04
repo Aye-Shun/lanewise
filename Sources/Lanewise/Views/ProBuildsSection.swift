@@ -211,7 +211,7 @@ private struct ProBuildRow: View {
                                         mode: monitor.gameMode, blocks: build.itemBlocks)
         Task {
             do {
-                if let page { try await monitor.runePageWriter(client).apply(page, championName: Self.runePageName(info.name)) }
+                if let page { try await monitor.runePageWriter(client, source: "top player's build").apply(page, championName: Self.runePageName(info.name)) }
                 try await ItemSetWriter(client: client).apply(set, summonerId: summonerId)
                 state = .applied(page == nil ? "items" : "runes and items")
             } catch {

@@ -386,7 +386,8 @@ struct TFTRecipes: Equatable {
     }
 
     /// OP.GG's descriptions are the game's tooltips: line breaks as HTML, icon tokens ("%i:scaleAD%"), and a "?"
-    /// where the game fills in a number as it is played ("Gold collected: ?"). The text is kept, the rest isn't.
+    /// where the game fills in a number as it is played ("Gold collected: ?"). The text is kept, the rest isn't; a
+    /// "?" standing for an amount in the middle of a sentence ("deals ? bonus magic damage") reads "some".
     static func plain(_ text: String) -> String {
         var result = text.replacingOccurrences(of: "<br>", with: "\n", options: .caseInsensitive)
         while let open = result.firstIndex(of: "<"), let close = result[open...].firstIndex(of: ">") {
@@ -394,6 +395,7 @@ struct TFTRecipes: Equatable {
         }
         result = result.replacingOccurrences(of: "%i:[A-Za-z0-9_]+%?", with: "", options: .regularExpression)
         result = result.replacingOccurrences(of: " ?\\(\\?+ ?[A-Za-z]*\\)", with: "", options: .regularExpression)
+        result = result.replacingOccurrences(of: "(?<=[A-Za-z]) \\?+ (?=[A-Za-z])", with: " some ", options: .regularExpression)
         var lines: [String] = []
         for raw in result.components(separatedBy: "\n") {
             var line = raw.trimmingCharacters(in: .whitespaces)

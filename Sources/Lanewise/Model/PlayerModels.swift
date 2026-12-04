@@ -32,6 +32,14 @@ struct RankInfo: Hashable {
     var games: Int { wins + losses }
     var winrate: Double? { lossesKnown && games > 0 ? Double(wins) / Double(games) : nil }
 
+    /// This rank with OP.GG's wins and losses, for a player whose losses the League client doesn't give. nil when
+    /// OP.GG's record can't be this season's (more wins than the client counts: it is last season's, not yet
+    /// refreshed), is too far behind to say much (fewer than half the client's wins), or has no losses either.
+    func withSeasonRecord(from opgg: RankInfo) -> RankInfo? {
+        guard !lossesKnown, opgg.losses > 0, opgg.wins <= wins, opgg.wins * 2 >= wins else { return nil }
+        return RankInfo(tier: tier, division: division, leaguePoints: leaguePoints, wins: opgg.wins, losses: opgg.losses)
+    }
+
     private var isApex: Bool { ["MASTER", "GRANDMASTER", "CHALLENGER"].contains(tier) }
 
     /// 1...4 as I...IV (OP.GG numbers divisions).
@@ -62,23 +70,101 @@ struct MasteryInfo: Hashable {
 struct PlayerProfile {
     let puuid: String
     let summoner: LCUSummoner?
-    let solo: RankInfo?
-    let flex: RankInfo?
+    var solo: RankInfo?
+    var flex: RankInfo?
     /// Most recent first.
-    let matches: [MatchSummary]
+    var matches: [MatchSummary]
     /// nil when the client didn't expose mastery for this player.
     let mastery: [Int: MasteryInfo]?
     /// False when the request for the match history failed: `matches` is empty then because nothing is known, not
     /// because the player has no games.
     var historyLoaded = true
+    /// False when the request for the ranks failed: `solo` and `flex` are nil then because nothing is known, not
+    /// because the player is unranked.
+    var rankLoaded = true
+    /// The season's wins and losses are OP.GG's (the League client gives nobody else's losses). Only with Season win
+    /// rates from OP.GG turned on.
+    var seasonFromOPGG = false
+
+    /// Nothing of it is still to be asked for again.
+    var isComplete: Bool { historyLoaded && rankLoaded }
 
     /// The same profile with a match history that arrived later.
     func withHistory(_ matches: [MatchSummary]) -> PlayerProfile {
-        PlayerProfile(puuid: puuid, summoner: summoner, solo: solo, flex: flex, matches: matches, mastery: mastery)
+        var copy = self
+        copy.matches = matches
+        copy.historyLoaded = true
+        return copy
+    }
+
+    /// The same profile with ranks that arrived later.
+    func withRanks(solo: RankInfo?, flex: RankInfo?) -> PlayerProfile {
+        var copy = self
+        copy.solo = solo
+        copy.flex = flex
+        copy.rankLoaded = true
+        copy.seasonFromOPGG = false
+        return copy
     }
 
     var riotID: String? { summoner?.riotID }
     var level: Int? { summoner?.summonerLevel }
+}
+
+/// What loading the players of a game took, for the diagnostics log: counts only.
+struct ProfileLoadTally: Equatable {
+    var asked = 0
+    var failed = 0
+    /// The rank came on a later try, or never.
+    var rankLate = 0
+    var rankMissing = 0
+    var historyLate = 0
+    var historyMissing = 0
+    /// Other players with ranked Solo wins, and how many of those records came with losses.
+    var othersRanked = 0
+    var othersWithLosses = 0
+    /// nil when your own record wasn't among them, or has no wins.
+    var ownLossesReported: Bool?
+
+    /// One player: the profile as it first came and as it ended up (both as the client gave them).
+    mutating func add(first: PlayerProfile?, last: PlayerProfile?, isMe: Bool) {
+        asked += 1
+        guard let first, let last else {
+            failed += 1
+            return
+        }
+        if !first.rankLoaded { if last.rankLoaded { rankLate += 1 } else { rankMissing += 1 } }
+        if !first.historyLoaded { if last.historyLoaded { historyLate += 1 } else { historyMissing += 1 } }
+        guard let solo = last.solo, solo.isRanked, solo.wins > 0 else { return }
+        if isMe {
+            ownLossesReported = solo.losses > 0
+        } else {
+            othersRanked += 1
+            if solo.losses > 0 { othersWithLosses += 1 }
+        }
+    }
+
+    var summary: String {
+        ["Players' profiles: \(asked) asked, \(failed) failed",
+         "rank late for \(rankLate), missing for \(rankMissing)",
+         "match history late for \(historyLate), missing for \(historyMissing)",
+         "ranked losses given for \(othersWithLosses) of \(othersRanked) other ranked players"
+            + (ownLossesReported.map { ", for you: \($0 ? "yes" : "no")" } ?? "")]
+            .joined(separator: "; ")
+    }
+}
+
+/// What asking OP.GG for the season records of a game's players came to, for the diagnostics log.
+struct SeasonLookupTally: Equatable {
+    var asked = 0
+    var used = 0
+    /// OP.GG answered, but with no record that can be this season's.
+    var notUsable = 0
+    var failed = 0
+
+    var summary: String {
+        "OP.GG season records: \(asked) asked, \(used) used, \(notUsable) not usable, \(failed) failed"
+    }
 }
 
 struct StatLine {

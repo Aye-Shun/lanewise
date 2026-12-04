@@ -102,6 +102,9 @@ final class AppSettings {
     /// When League has no free rune page slot, Lanewise's page takes the place of one of the player's own. Off until
     /// the player says so: it is the one case where a page Lanewise didn't make is removed.
     var replaceRunePageWhenFull: Bool { didSet { defaults.set(replaceRunePageWhenFull, forKey: "replaceRunePageWhenFull") } }
+    /// Look up the other players of a game on OP.GG for their season's wins and losses, which the League client gives
+    /// for your own account only. Off until the player says so: it sends their Riot IDs to OP.GG.
+    var seasonRecordsFromOPGG: Bool { didSet { defaults.set(seasonRecordsFromOPGG, forKey: "seasonRecordsFromOPGG") } }
     /// Write the common build into the in-game shop when you lock in.
     var importItemSets: Bool { didSet { defaults.set(importItemSets, forKey: "importItemSets") } }
     /// Set the common summoner spells when you lock in.
@@ -224,6 +227,7 @@ final class AppSettings {
         autoSwitchToLive = d.object(forKey: "autoSwitchToLive") as? Bool ?? true
         autoImportRunes = d.object(forKey: "autoImportRunes") as? Bool ?? true
         replaceRunePageWhenFull = d.bool(forKey: "replaceRunePageWhenFull")
+        seasonRecordsFromOPGG = d.bool(forKey: "seasonRecordsFromOPGG")
         importItemSets = d.object(forKey: "importItemSets") as? Bool ?? true
         importSpells = d.object(forKey: "importSpells") as? Bool ?? true
         flashOnF = d.bool(forKey: "flashOnF")

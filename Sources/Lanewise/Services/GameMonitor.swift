@@ -125,6 +125,13 @@ final class GameMonitor {
     @ObservationIgnored private var client: LCUClient?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var resolvedRiotIDs: [String: String] = [:]
+    /// Players OP.GG has been asked about for their season record (once each).
+    @ObservationIgnored private var seasonAsked: Set<String> = []
+    /// Counts for the diagnostics log, written as one line when the last load under way ends.
+    @ObservationIgnored private var profileTally = ProfileLoadTally()
+    @ObservationIgnored private var profilesInFlight = 0
+    @ObservationIgnored private var seasonTally = SeasonLookupTally()
+    @ObservationIgnored private var seasonInFlight = 0
     @ObservationIgnored private var attemptedRiotIDs: Set<String> = []
     @ObservationIgnored private var connectAttempts = 0
     @ObservationIgnored private var phaseFailures = 0
@@ -245,7 +252,7 @@ final class GameMonitor {
     /// Writes the popular rune page to the client. Called only after the user confirms.
     func applyRunes(_ page: OPRunePage, championName: String) async throws {
         guard let client else { throw LocalAPIError.noData }
-        try await runePageWriter(client).apply(page, championName: championName)
+        try await runePageWriter(client, source: "Apply to Client").apply(page, championName: championName)
     }
 
     /// Writes a champion's common build into the in-game shop as Lanewise's item set (it replaces the one Lanewise
@@ -270,8 +277,8 @@ final class GameMonitor {
     }
 
     /// The writer for the rune page, with the player's say on what happens when League has no free slot.
-    func runePageWriter(_ client: LCUClient) -> RunePageWriter {
-        RunePageWriter(client: client, takesOverWhenFull: AppSettings.shared.replaceRunePageWhenFull)
+    func runePageWriter(_ client: LCUClient, source: String = "slot check") -> RunePageWriter {
+        RunePageWriter(client: client, takesOverWhenFull: AppSettings.shared.replaceRunePageWhenFull, source: source)
     }
 
     /// The player let Lanewise's page take the place of one of theirs (the button in Draft's warning): the warning
@@ -424,7 +431,10 @@ final class GameMonitor {
     func refreshProfiles() {
         guard status == .connected else { return }
         let visible = champSelect.compactMap(\.puuid) + (lobby.map { ($0.blue + $0.red).compactMap(\.puuid) } ?? [])
-        for puuid in visible { profiles[puuid] = nil }
+        for puuid in visible {
+            profiles[puuid] = nil
+            seasonAsked.remove(puuid)
+        }
         visible.forEach(ensureProfile)
     }
 
@@ -538,6 +548,10 @@ final class GameMonitor {
             }
         }
         phase = newPhase
+        if status == .connected, oldPhase.label != newPhase.label {
+            ActivityLog.shared.record("Phase: \(oldPhase.label) → \(newPhase.label)"
+                                      + (newPhase == .champSelect && lobby != nil ? " (last game's teams cleared)" : ""))
+        }
         if newPhase == .champSelect {
             // The last game's teams stay up after it ends (Players says "Last game"). A new champ select is the next
             // game: left there, they would be shown as its loading screen.
@@ -659,7 +673,7 @@ final class GameMonitor {
         if superseded { return }
         if settings.autoImportRunes, let page = meta.runes, page.isComplete {
             do {
-                try await runePageWriter(client).apply(page, championName: info.name)
+                try await runePageWriter(client, source: "lock-in").apply(page, championName: info.name)
                 parts.append("runes")
             } catch {
                 problems.append("Runes: \(error.localizedDescription)")
@@ -685,6 +699,8 @@ final class GameMonitor {
             }
         }
         guard !superseded else { return }
+        ActivityLog.shared.record("Lock-in import: " + (problems.isEmpty ? "done (\(parts.isEmpty ? "nothing to set" : parts.joined(separator: ", ")))"
+                                                         : "set \(parts.isEmpty ? "nothing" : parts.joined(separator: ", ")); problems: \(problems.joined(separator: " · "))"))
         loadoutImport = problems.isEmpty ? .imported(champion: info.name, parts: parts) : .failed(problems.joined(separator: " · "))
     }
 
@@ -765,7 +781,10 @@ final class GameMonitor {
         }
 
         if let lobby {
-            (lobby.blue + lobby.red).compactMap(\.puuid).forEach(ensureProfile)
+            for puuid in (lobby.blue + lobby.red).compactMap(\.puuid) {
+                ensureProfile(puuid)
+                ensureSeasonRecord(puuid)
+            }
         }
     }
 
@@ -861,26 +880,101 @@ final class GameMonitor {
     private func ensureProfile(_ puuid: String) {
         guard profiles[puuid] == nil, let client else { return }
         profiles[puuid] = .loading
+        profilesInFlight += 1
         Task {
-            let loader = ProfileLoader(client: client)
-            var profile: PlayerProfile?
-            var failure = ""
-            for wait in Self.profileRetryWaits {
-                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-                guard self.client === client else { return }
-                if let known = profile {
-                    // Only the match history is still missing. (Refreshed by hand meanwhile: that load owns the row.)
-                    guard case .loaded(let shown)? = profiles[puuid], !shown.historyLoaded else { return }
-                    if let matches = await loader.loadHistory(puuid: puuid) { profile = known.withHistory(matches) }
-                } else {
-                    do { profile = try await loader.load(puuid: puuid) } catch { failure = error.localizedDescription }
+            let outcome = await loadProfile(puuid, client: client)
+            profilesInFlight -= 1
+            if let outcome { profileTally.add(first: outcome.first, last: outcome.last, isMe: puuid == me?.puuid) }
+            if profilesInFlight == 0, profileTally.asked > 0 {
+                if status == .connected { ActivityLog.shared.record(profileTally.summary) }
+                profileTally = ProfileLoadTally()
+            }
+        }
+    }
+
+    /// Loads one player, asking again for the parts the client didn't send (the ranks, the match history). Returns the
+    /// profile as it first came and as it ended up, both nil when every try failed; nil when there is nothing to count
+    /// (League went away, or the row was refreshed by hand meanwhile: that load owns it).
+    private func loadProfile(_ puuid: String, client: LCUClient) async -> (first: PlayerProfile?, last: PlayerProfile?)? {
+        let loader = ProfileLoader(client: client)
+        var first: PlayerProfile?
+        var last: PlayerProfile?
+        var failure = ""
+        for wait in Self.profileRetryWaits {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard self.client === client else { return nil }
+            if let known = last {
+                guard case .loaded(let before)? = profiles[puuid], !before.isComplete else { return nil }
+                var next = known
+                if !next.historyLoaded, let matches = await loader.loadHistory(puuid: puuid) { next = next.withHistory(matches) }
+                if !next.rankLoaded, let ranks = await loader.loadRanks(puuid: puuid) { next = next.withRanks(solo: ranks.solo, flex: ranks.flex) }
+                guard self.client === client, case .loaded(let current)? = profiles[puuid] else { return nil }
+                last = next
+                // A season record OP.GG gave meanwhile stays on the row.
+                var shown = next
+                if current.seasonFromOPGG, known.rankLoaded {
+                    shown.solo = current.solo
+                    shown.flex = current.flex
+                    shown.seasonFromOPGG = true
                 }
-                if let profile {
-                    profiles[puuid] = .loaded(profile)
-                    if profile.historyLoaded { return }
+                profiles[puuid] = .loaded(shown)
+            } else {
+                do {
+                    let loaded = try await loader.load(puuid: puuid)
+                    first = loaded
+                    last = loaded
+                    profiles[puuid] = .loaded(loaded)
+                } catch {
+                    failure = error.localizedDescription
                 }
             }
-            if profile == nil { profiles[puuid] = .failed(failure) }
+            if last?.isComplete == true { break }
+        }
+        if last == nil { profiles[puuid] = .failed(failure) }
+        return (first, last)
+    }
+
+    /// A ranked record with wins and no losses is one whose losses the client didn't give.
+    static func lacksSeasonRecord(_ profile: PlayerProfile) -> Bool {
+        [profile.solo, profile.flex].compactMap { $0 }.contains { $0.isRanked && !$0.lossesKnown }
+    }
+
+    /// With Season win rates from OP.GG turned on: asks OP.GG for the wins and losses of a player of this game whose
+    /// losses the client doesn't give. Once per player, only once the game has started (never in champ select, where
+    /// names can be hidden), and never for your own account, whose record the client has.
+    private func ensureSeasonRecord(_ puuid: String) {
+        guard AppSettings.shared.seasonRecordsFromOPGG, status == .connected, phase.isInGame, puuid != me?.puuid,
+              !seasonAsked.contains(puuid), case .loaded(let profile)? = profiles[puuid], profile.rankLoaded,
+              Self.lacksSeasonRecord(profile),
+              let name = profile.summoner?.gameName.nonEmpty, let tag = profile.summoner?.tagLine.nonEmpty,
+              let region = AccountStore.shared.region else { return }
+        seasonAsked.insert(puuid)
+        seasonInFlight += 1
+        Task {
+            seasonTally.asked += 1
+            do {
+                let records = try await OPGGLookup.seasonRecords(gameName: name, tagLine: tag, region: region)
+                if case .loaded(var current)? = profiles[puuid], current.rankLoaded, !current.seasonFromOPGG {
+                    let solo = records.solo.flatMap { current.solo?.withSeasonRecord(from: $0) }
+                    let flex = records.flex.flatMap { current.flex?.withSeasonRecord(from: $0) }
+                    if solo != nil || flex != nil {
+                        if let solo { current.solo = solo }
+                        if let flex { current.flex = flex }
+                        current.seasonFromOPGG = true
+                        profiles[puuid] = .loaded(current)
+                        seasonTally.used += 1
+                    } else {
+                        seasonTally.notUsable += 1
+                    }
+                }
+            } catch {
+                seasonTally.failed += 1
+            }
+            seasonInFlight -= 1
+            if seasonInFlight == 0 {
+                if status == .connected { ActivityLog.shared.record(seasonTally.summary) }
+                seasonTally = SeasonLookupTally()
+            }
         }
     }
 

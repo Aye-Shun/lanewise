@@ -32,8 +32,15 @@ struct ProfileLoader {
             flex: Self.rank(ranked, queue: "RANKED_FLEX_SR"),
             matches: Self.summaries(from: history, puuid: puuid),
             mastery: mastery,
-            historyLoaded: history != nil
+            historyLoaded: history != nil,
+            rankLoaded: ranked != nil
         )
+    }
+
+    /// The ranks alone, for a profile whose ranked request failed. nil when it fails again.
+    func loadRanks(puuid: String) async -> (solo: RankInfo?, flex: RankInfo?)? {
+        guard let ranked = await client.fetch("/lol-ranked/v1/ranked-stats/\(puuid)", as: LCURankedStats.self) else { return nil }
+        return (Self.rank(ranked, queue: "RANKED_SOLO_5x5"), Self.rank(ranked, queue: "RANKED_FLEX_SR"))
     }
 
     /// The match history alone, for a profile whose history request failed. nil when it fails again.

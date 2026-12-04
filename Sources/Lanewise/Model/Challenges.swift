@@ -299,7 +299,8 @@ final class ChallengeStore {
         let me = GameMonitor.shared.me?.puuid
         return SessionStore.shared.games.map { game in
             var line = ChallengeGame(game)
-            if case .loaded(let detail)? = history.details[game.id] { line.teamKills = ChallengeGame.teamKills(in: detail, of: me) }
+            // A goal counts your games on any account, so the team is found by the account that played the game.
+            if case .loaded(let detail)? = history.details[game.id] { line.teamKills = ChallengeGame.teamKills(in: detail, of: game.puuid ?? me) }
             return line
         }.reversed()
     }

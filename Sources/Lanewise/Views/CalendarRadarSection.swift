@@ -9,7 +9,9 @@ struct CalendarRadarSection: View {
     @State private var selected: Date?
 
     var body: some View {
-        let calendar = WinCalendar(history: store.games, session: SessionStore.shared.games)
+        // The log holds every account's games on this Mac; the calendar is the signed-in account's, like the history.
+        let account: String? = SessionStore.shared.isDemo ? nil : monitor.me?.puuid
+        let calendar = WinCalendar(history: store.games, session: SessionStore.shared.games.filter { $0.belongs(to: account) })
         HStack(alignment: .top, spacing: 20) {
             calendarSection(calendar).frame(maxWidth: .infinity, alignment: .topLeading)
             radarSection.frame(width: 300, alignment: .topLeading)
@@ -166,7 +168,7 @@ struct CalendarRadarSection: View {
 
 /// Wins and losses by gaming day. Games come from the loaded match history, plus the games `SessionStore` recorded from
 /// before the oldest of those, so the calendar reaches back further than the history pages do. A day runs from 5 AM.
-private struct WinCalendar {
+struct WinCalendar {
     struct Tally {
         var wins = 0
         var losses = 0

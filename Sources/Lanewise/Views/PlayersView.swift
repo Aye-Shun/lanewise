@@ -197,7 +197,24 @@ struct PlayerRow: View {
         let solo = insight?.profile.solo
         let flex = insight?.profile.flex
         let useFlex = monitor.queueId == 440 || !(solo?.isRanked ?? false) && (flex?.isRanked ?? false)
-        return RankLabel(rank: useFlex ? flex : solo, queue: useFlex ? "Flex" : "Solo", showsDetail: false)
+        let rank = useFlex ? flex : solo
+        return VStack(alignment: .leading, spacing: 1) {
+            RankLabel(rank: rank, queue: useFlex ? "Flex" : "Solo", showsDetail: false, loaded: insight?.profile.rankLoaded ?? true)
+            // The season: its win rate where the losses are known (your own account, or OP.GG's record when that is
+            // turned on), else the wins, which is all League gives for anyone else.
+            if let rank, rank.isRanked, rank.games > 0 {
+                HStack(spacing: 0) {
+                    if rank.lossesKnown {
+                        RatedPercent(value: rank.winrate, games: rank.games, size: 11, weight: .regular)
+                        Text(" · \(rank.games) games")
+                    } else {
+                        Text("\(rank.wins) wins")
+                    }
+                }
+                .font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.secondaryLabel)
+                .lineLimit(1)
+            }
+        }
     }
 
     @ViewBuilder private func recentCell(_ insight: PlayerInsight?) -> some View {
@@ -272,9 +289,15 @@ struct PlayerInspector: View {
                 VStack(alignment: .leading, spacing: 20) {
                     header(slot, insight)
                     InsetSection("Ranked") {
-                        InsetRow { RankLabel(rank: insight.profile.solo, queue: "Solo") }
+                        InsetRow {
+                            RankLabel(rank: insight.profile.solo, queue: "Solo", loaded: insight.profile.rankLoaded,
+                                      fromOPGG: insight.profile.seasonFromOPGG)
+                        }
                         RowDivider()
-                        InsetRow { RankLabel(rank: insight.profile.flex, queue: "Flex") }
+                        InsetRow {
+                            RankLabel(rank: insight.profile.flex, queue: "Flex", loaded: insight.profile.rankLoaded,
+                                      fromOPGG: insight.profile.seasonFromOPGG)
+                        }
                     }
                     InsetSection("Recent") {
                         keyValue("Last \(insight.recent.games)") {
@@ -369,7 +392,7 @@ struct PlayerInspector: View {
                     .compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.secondaryLabel)
-                RankLabel(rank: insight.profile.solo, showsDetail: false)
+                RankLabel(rank: insight.profile.solo, showsDetail: false, loaded: insight.profile.rankLoaded)
             }
         }
     }

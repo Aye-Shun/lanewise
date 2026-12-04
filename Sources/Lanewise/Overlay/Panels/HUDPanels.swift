@@ -131,8 +131,9 @@ struct LanePlayerCell: View {
                 if let recent = insight?.recent, recent.games > 0 {
                     RatedPercent(value: recent.winrate, games: recent.games, size: 12)
                 }
-            } else if insight != nil {
-                Text("Unranked").sfont(12).foregroundStyle(Palette.secondaryLabel)
+            } else if let insight {
+                // No answer from League for the ranks is not the same as unranked.
+                Text(insight.profile.rankLoaded ? "Unranked" : "No rank data").sfont(12).foregroundStyle(Palette.secondaryLabel)
             } else if slot?.puuid != nil {
                 ProgressView().controlSize(.mini).tint(.white)
             } else {

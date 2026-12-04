@@ -2,8 +2,9 @@ import Foundation
 
 /// Player Lookup without League running: a player's profile, recent games and game details from OP.GG, shaped like
 /// what the League client gives (`PlayerProfile`, `HistoryGame`, `GameDetail`) so the same screens show them.
-/// Only called when you type a Riot ID and press Look Up, never for players in a lobby. Answers are kept in memory
-/// for five minutes and never written to disk (`OPGGCachePolicy.memory`).
+/// Called when you type a Riot ID and press Look Up. The players of your game are looked up only for their season
+/// record (`seasonRecords`), and only with Season win rates from OP.GG turned on, which it isn't unless you say so.
+/// Answers are kept in memory for five minutes and never written to disk (`OPGGCachePolicy.memory`).
 @MainActor
 enum OPGGLookup {
     /// A profile, and the player's pro alias when OP.GG lists one (public esports handles only).
@@ -41,20 +42,36 @@ enum OPGGLookup {
         }
         guard let name = summoner.gameName, !name.isEmpty else { throw OPGGClient.OPGGError.notFound("Summoner not found") }
 
-        func rank(_ queue: String) -> RankInfo? {
-            guard let stat = (summoner.leagueStats ?? []).compactMap(\.value).first(where: { $0.gameType == queue }),
-                  let tier = stat.tierInfo?.tier, !tier.isEmpty else { return nil }
-            let tierName = tier.uppercased()
-            let apex = ["MASTER", "GRANDMASTER", "CHALLENGER"].contains(tierName)
-            return RankInfo(tier: tierName, division: apex ? "NA" : RankInfo.roman(stat.tierInfo?.division),
-                            leaguePoints: stat.tierInfo?.lp ?? 0, wins: stat.win ?? 0, losses: stat.lose ?? 0)
-        }
         let lcu = LCUSummoner(puuid: summoner.puuid, gameName: name, tagLine: summoner.tagline,
                               summonerLevel: summoner.level, profileIconId: iconID(summoner.profileImageUrl))
-        let profile = PlayerProfile(puuid: summoner.puuid ?? "", summoner: lcu, solo: rank("SOLORANKED"), flex: rank("FLEXRANKED"),
+        let profile = PlayerProfile(puuid: summoner.puuid ?? "", summoner: lcu, solo: rank(summoner, "SOLORANKED"), flex: rank(summoner, "FLEXRANKED"),
                                     matches: [], mastery: nil)
         let alias = summoner.player?.nickname.flatMap { $0.isEmpty ? nil : $0 }
         return Profile(profile: profile, proName: alias)
+    }
+
+    /// A player's Solo and Flex records as OP.GG has them: wins and losses, which the League client gives for your own
+    /// account only. Asks for nothing else about the player.
+    static func seasonRecords(gameName: String, tagLine: String, region: String) async throws -> (solo: RankInfo?, flex: RankInfo?) {
+        let data = try await OPGGClient.shared.call(
+            tool: "lol_get_summoner_profile",
+            arguments: ["game_name": .string(gameName), "tag_line": .string(tagLine), "region": .string(region)],
+            fields: ["data.summoner.league_stats[].{game_type,win,lose,tier_info.{tier,division,lp}}"],
+            cache: .memory(keepFor)
+        )
+        guard let summoner = try decoder.decode(ProfileResponse.self, from: data).data?.summoner else {
+            throw OPGGClient.OPGGError.badResponse
+        }
+        return (rank(summoner, "SOLORANKED"), rank(summoner, "FLEXRANKED"))
+    }
+
+    private static func rank(_ summoner: ProfileResponse.Summoner, _ queue: String) -> RankInfo? {
+        guard let stat = (summoner.leagueStats ?? []).compactMap(\.value).first(where: { $0.gameType == queue }),
+              let tier = stat.tierInfo?.tier, !tier.isEmpty else { return nil }
+        let tierName = tier.uppercased()
+        let apex = ["MASTER", "GRANDMASTER", "CHALLENGER"].contains(tierName)
+        return RankInfo(tier: tierName, division: apex ? "NA" : RankInfo.roman(stat.tierInfo?.division),
+                        leaguePoints: stat.tierInfo?.lp ?? 0, wins: stat.win ?? 0, losses: stat.lose ?? 0)
     }
 
     /// The newest games, 5 to 20 of them, newest first, and what opens each one again.

@@ -227,7 +227,7 @@ private struct LobbyRow: View {
             }
         }
         .frame(minWidth: 150, maxWidth: .infinity, alignment: .leading)
-        RankLabel(rank: profile.solo, queue: "Solo").frame(width: 190, alignment: .leading)
+        RankLabel(rank: profile.solo, queue: "Solo", loaded: profile.rankLoaded).frame(width: 190, alignment: .leading)
         // The client's lookup comes with recent games; OP.GG's profile alone doesn't.
         VStack(alignment: .leading, spacing: 1) {
             if insight.recent.games > 0 {
@@ -282,8 +282,8 @@ private struct LookupHeader: View {
                 }
                 Spacer()
                 VStack(alignment: .leading, spacing: 6) {
-                    RankLabel(rank: profile.solo, queue: "Solo")
-                    RankLabel(rank: profile.flex, queue: "Flex")
+                    RankLabel(rank: profile.solo, queue: "Solo", loaded: profile.rankLoaded)
+                    RankLabel(rank: profile.flex, queue: "Flex", loaded: profile.rankLoaded)
                 }
             }
         }

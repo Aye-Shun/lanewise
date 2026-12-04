@@ -535,6 +535,10 @@ struct RankLabel: View {
     let rank: RankInfo?
     var queue: String?
     var showsDetail = true
+    /// False when League didn't answer for the ranks: no rank then is not the same as unranked.
+    var loaded = true
+    /// The wins and losses are OP.GG's, which can be a few games behind.
+    var fromOPGG = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -547,7 +551,7 @@ struct RankLabel: View {
                     RoundedRectangle(cornerRadius: 2.5)
                         .strokeBorder(Palette.tertiaryLabel, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
                         .frame(width: 10, height: 10)
-                    Text("Unranked").font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel)
+                    Text(loaded ? "Unranked" : "Couldn't load").font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel)
                 }
             }
             if showsDetail, let rank, rank.isRanked {
@@ -555,7 +559,7 @@ struct RankLabel: View {
                     Text("\(queue ?? "Solo") · ").foregroundStyle(Palette.secondaryLabel)
                     if rank.lossesKnown {
                         RatedPercent(value: rank.winrate, games: rank.games, size: 11, weight: .regular)
-                        Text(" · \(rank.games) games").foregroundStyle(Palette.secondaryLabel)
+                        Text(" · \(rank.games) games\(fromOPGG ? " · OP.GG" : "")").foregroundStyle(Palette.secondaryLabel)
                     } else {
                         // League gives someone else's wins only.
                         Text("\(rank.wins) wins").foregroundStyle(Palette.secondaryLabel)

@@ -4,8 +4,9 @@ import Foundation
 
 /// A plain-text picture of what Lanewise sees, for working out a problem that only shows on one Mac or in one window
 /// mode (the HUD over a full-screen game, say). It goes to the clipboard when asked for (Help → Copy Diagnostics) and
-/// nowhere else. It has versions, settings, screens, windows and states in it, and the name of the app in front; it
-/// has no Riot ID, no player names and nothing about how your games went.
+/// nowhere else. It has versions, settings, screens, windows and states in it, the name of the app in front, and the
+/// last steps Lanewise took with the League client (`ActivityLog`: counts and outcomes); it has no Riot ID, no player
+/// names and nothing about how your games went.
 @MainActor
 enum DiagnosticsReport {
     /// The picture as it was during the last game: a report asked for afterwards can no longer see the game's window
@@ -21,7 +22,15 @@ enum DiagnosticsReport {
         } else {
             lines += ["", "--- No game since Lanewise was opened: play one (or open a preview) and copy this again. ---"]
         }
+        lines += ["", activity(ActivityLog.shared.all)]
         return lines.joined(separator: "\n")
+    }
+
+    /// What Lanewise last did with the League client: phases, how the players of a game loaded, each rune import's
+    /// steps. Oldest first; kept on this Mac across restarts.
+    static func activity(_ entries: [String]) -> String {
+        guard !entries.isEmpty else { return "--- Recent activity: none recorded yet (it fills in as you play) ---" }
+        return (["--- Recent activity (last \(entries.count) lines, oldest first) ---"] + entries).joined(separator: "\n")
     }
 
     /// Puts the report on the clipboard.
@@ -101,7 +110,7 @@ enum DiagnosticsReport {
         lines.append("Updates: \(updateState), last checked \(AppUpdater.shared.lastChecked.map { Format.relative($0) } ?? "never"), can replace itself: \(AppUpdater.installBlocker() == nil ? "yes" : "no")")
         lines.append("Spell timers on the clipboard: \(yes(CooldownTracker.shared.clipboardIsOurs))")
         lines.append("Settings: text size \(String(format: "%.1f", settings.textScale)), opacity \(String(format: "%.2f", settings.overlayOpacity)), shop key toggle \(onOff(settings.showOnShopKey)), "
-            + "copy timers as marked \(onOff(settings.autoCopySpellTimers)), runes on lock-in \(onOff(settings.autoImportRunes)), replace a rune page when full \(onOff(settings.replaceRunePageWhenFull)), item set \(onOff(settings.importItemSets)), spells \(onOff(settings.importSpells)), "
+            + "copy timers as marked \(onOff(settings.autoCopySpellTimers)), runes on lock-in \(onOff(settings.autoImportRunes)), replace a rune page when full \(onOff(settings.replaceRunePageWhenFull)), season win rates from OP.GG \(onOff(settings.seasonRecordsFromOPGG)), item set \(onOff(settings.importItemSets)), spells \(onOff(settings.importSpells)), "
             + "auto-accept \(onOff(settings.autoAccept)), update check \(onOff(settings.checksForUpdates))")
         return lines
     }

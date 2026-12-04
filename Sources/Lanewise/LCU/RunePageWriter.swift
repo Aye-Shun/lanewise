@@ -25,29 +25,50 @@ struct RunePageWriter {
     let client: LCUClient
     /// The player's setting: with no free slot, one of their own pages makes way (see `pageToTakeOver`).
     var takesOverWhenFull = false
+    /// What asked for the page ("lock-in", "Apply to Client"), for the diagnostics log.
+    var source = "Apply to Client"
 
     func apply(_ page: OPRunePage, championName: String) async throws {
         guard page.isComplete, let primary = page.primaryPageId, let secondary = page.secondaryPageId else {
             throw WriteError.incompletePage
         }
+        // What each step found, for the diagnostics log: counts and League's answers, never a page's name.
+        var steps: [String] = []
+        defer { ActivityLog.shared.record("Rune import (\(source)): " + steps.joined(separator: "; ")) }
 
         // Every page Lanewise made goes, so the new one always has its slot. They are known by their name, not by an
         // id kept on this Mac: that id is one account's, and after signing in to another account it matched nothing,
         // so Lanewise's page there was never replaced and, with the slots full, the import was refused.
-        let pages = (try? await client.get("/lol-perks/v1/pages", as: [LCUPerkPage].self)) ?? []
+        let listed = try? await client.get("/lol-perks/v1/pages", as: [LCUPerkPage].self)
+        let pages = listed ?? []
         let own = Self.ownPages(pages, savedID: UserDefaults.standard.object(forKey: Self.pageIDKey) as? Int)
+        steps.append(listed == nil ? "pages not read" : Self.census(pages, own: own.count))
         var removed = 0
         for old in own {
             if (try? await client.send("DELETE", "/lol-perks/v1/pages/\(old.id)")) != nil { removed += 1 }
         }
-        if removed == 0, let inventory = try? await client.get("/lol-perks/v1/inventory", as: LCUPerkInventory.self),
-           inventory.canAddCustomPage == false {
-            // No slot, and no page of Lanewise's to replace. With the player's say-so one of their pages makes way:
-            // once, since the page that takes its place is Lanewise's and is the one replaced from then on.
-            guard takesOverWhenFull else { throw WriteError.noFreeSlot }
-            let selected = (try? await client.get("/lol-perks/v1/currentpage", as: LCUPerkPage.self))?.id
-            guard let taken = Self.pageToTakeOver(pages, selectedID: selected),
-                  (try? await client.send("DELETE", "/lol-perks/v1/pages/\(taken.id)")) != nil else { throw WriteError.noFreeSlot }
+        if !own.isEmpty { steps.append("removed \(removed) of Lanewise's") }
+        if removed == 0 {
+            let inventory = try? await client.get("/lol-perks/v1/inventory", as: LCUPerkInventory.self)
+            steps.append("free slot: \(inventory?.canAddCustomPage.map { $0 ? "yes" : "no" } ?? "not reported")")
+            if inventory?.canAddCustomPage == false {
+                // No slot, and no page of Lanewise's to replace. With the player's say-so one of their pages makes
+                // way: once, since the page that takes its place is Lanewise's and is the one replaced from then on.
+                guard takesOverWhenFull else {
+                    steps.append("replacing one of your pages is off: refused")
+                    throw WriteError.noFreeSlot
+                }
+                let selected = (try? await client.get("/lol-perks/v1/currentpage", as: LCUPerkPage.self))?.id
+                guard let taken = Self.pageToTakeOver(pages, selectedID: selected) else {
+                    steps.append("no page of yours can be replaced")
+                    throw WriteError.noFreeSlot
+                }
+                guard (try? await client.send("DELETE", "/lol-perks/v1/pages/\(taken.id)")) != nil else {
+                    steps.append("League refused to remove your page")
+                    throw WriteError.noFreeSlot
+                }
+                steps.append(taken.id == selected ? "replaced your selected page" : "replaced your first page (the selected one can't be removed)")
+            }
         }
 
         let name = String((Self.namePrefix + championName).prefix(25)) // the client's name limit
@@ -58,19 +79,44 @@ struct RunePageWriter {
             "selectedPerkIds": page.allPerkIDs,
             "current": true,
         ]
-        let created = try await client.send("POST", "/lol-perks/v1/pages", json: body)
-        guard let made = try? JSONDecoder().decode(LCUPerkPage.self, from: created) else { return }
+        let created: Data
+        do {
+            created = try await client.send("POST", "/lol-perks/v1/pages", json: body)
+        } catch {
+            steps.append("create failed: \(error.localizedDescription)")
+            throw error
+        }
+        guard let made = try? JSONDecoder().decode(LCUPerkPage.self, from: created) else {
+            steps.append("created, but League's answer couldn't be read")
+            return
+        }
+        steps.append("created")
         UserDefaults.standard.set(made.id, forKey: Self.pageIDKey)
 
         // "current" asks League to select the page. Whether it did is read back, and if another page is still
         // selected League is told once more; if that doesn't take either, the player hears about it instead of
         // loading in with the wrong runes.
-        guard let current = try? await client.get("/lol-perks/v1/currentpage", as: LCUPerkPage.self), current.id != made.id else { return }
-        _ = try? await client.send("PUT", "/lol-perks/v1/currentpage", json: made.id)
+        guard let current = try? await client.get("/lol-perks/v1/currentpage", as: LCUPerkPage.self) else {
+            steps.append("League didn't say which page is selected")
+            return
+        }
+        guard current.id != made.id else {
+            steps.append("selected")
+            return
+        }
+        let asked = (try? await client.send("PUT", "/lol-perks/v1/currentpage", json: made.id)) != nil
         try? await Task.sleep(for: .milliseconds(400))
         if let after = try? await client.get("/lol-perks/v1/currentpage", as: LCUPerkPage.self), after.id != made.id {
+            steps.append("another page stayed selected, also after asking again\(asked ? "" : " (League refused)")")
             throw WriteError.notSelected(name)
         }
+        steps.append("selected after asking again")
+    }
+
+    /// "5 pages (1 Lanewise's, 2 yours, 2 presets)".
+    static func census(_ pages: [LCUPerkPage], own: Int) -> String {
+        let removable = pages.filter { $0.isDeletable != false }.count
+        return "\(pages.count) pages (\(own) Lanewise's, \(removable - own) yours, \(pages.count - removable) presets)"
     }
 
     /// Whether `apply` has somewhere to put the page: a page of Lanewise's own (it gets replaced), a free slot, or,

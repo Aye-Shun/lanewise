@@ -31,12 +31,27 @@ final class AccountStore {
     }
 
     @ObservationIgnored private var loadedAt: [Part: Date] = [:]
+    /// The account the values are for.
+    @ObservationIgnored private var account: String?
+
+    /// Makes the store this account's. When another account was signed in before, nothing of it is kept, not even
+    /// until the new answers arrive: a request that fails (the client is busy right after it starts) would otherwise
+    /// leave the last account's rank, champions and mastery in place. Returns whether anything was dropped.
+    @discardableResult
+    func adopt(account puuid: String) -> Bool {
+        let changed = account != nil && account != puuid
+        if changed { clear() }
+        account = puuid
+        return changed
+    }
 
     /// Fetches the given parts, skipping any loaded within `ifOlderThan` seconds. One GET each
     /// (mastery and region try a second endpoint if the first is missing on this client version).
     func refresh(_ parts: Set<Part>, client: LCUClient, me: LCUSummoner, ifOlderThan: TimeInterval = 0) async {
+        guard let puuid = me.puuid else { return }
+        adopt(account: puuid)
         let due = parts.filter { part in loadedAt[part].map { Date().timeIntervalSince($0) >= ifOlderThan } ?? true }
-        guard !due.isEmpty, let puuid = me.puuid else { return }
+        guard !due.isEmpty else { return }
         for part in due { loadedAt[part] = Date() }  // also stops a second refresh from re-fetching meanwhile
 
         await withTaskGroup(of: Void.self) { group in
@@ -75,6 +90,7 @@ final class AccountStore {
         region = nil
         friends = nil
         loadedAt = [:]
+        account = nil
     }
 
     // MARK: - Loading
