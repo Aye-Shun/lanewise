@@ -14,7 +14,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Temporary: GitHub has no Apple-silicon runner free today ("not acquired by Runner of type hosted"), so the
+    # checks run on the Intel image for now. Back to macos-15 before this branch is merged.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
