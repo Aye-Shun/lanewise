@@ -171,7 +171,7 @@ like, as a notification.
 | ![Players](docs/screenshots/players.png) | **Players** (loading screen). Both teams as tables: rank, recent win rate and KDA, stats on their current champion, mastery, recent form and notes. Under the rank is the season: your own win rate, and for everyone else their ranked wins, because League gives nobody else's losses. Turn on *Season win rates from OP.GG* in Settings and Lanewise asks OP.GG for theirs. A rank or match history League didn't send says *Couldn't load* and is asked for again. Select a player for their Solo and Flex rank, last 10 games and champion pool. |
 | ![Game Plan](docs/screenshots/game-plan.png) | **Game Plan.** The HUD's content at a larger size, for a second screen, with your lane matchup (and what your opponent usually builds) and situational items. |
 | ![Scoreboard](docs/screenshots/scoreboard.png) | **Scoreboard.** Kills, item gold and every player's items, with each lane's gold difference. |
-| ![Settings](docs/screenshots/settings.png) | **Settings.** Open at login, which rank builds come from, what to import when you lock in, auto-accept, notifications, the HUD's sections and look. |
+| ![Settings](docs/screenshots/settings.png) | **Settings.** Updates, open at login, which rank builds come from, what to import when you lock in, auto-accept, notifications, season win rates from OP.GG, the HUD's sections and look. |
 
 What's on **Progress**:
 

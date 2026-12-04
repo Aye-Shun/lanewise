@@ -388,7 +388,7 @@ enum SnapshotRunner {
                 size = CGSize(width: 520, height: 1760)
             case "settings-general":
                 view = AnyView(GeneralSettings().frame(width: 520))
-                size = CGSize(width: 520, height: 2030)
+                size = CGSize(width: 520, height: 2380)
             case "overlays", "overlays-item", "overlays-aram", "loading", "loading-aram":
                 // (The preview shows everything a held Tab would, so this only makes it explicit.)
                 if scene == "overlays-aram" { OverlayManager.shared.debugTabOverride = true }
