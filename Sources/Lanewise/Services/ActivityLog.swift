@@ -43,6 +43,15 @@ final class ActivityLog: @unchecked Sendable {
         defaults?.removeObject(forKey: Self.key)
     }
 
+    /// An error's text as a line may carry it: without the champion it was about (a rune page is named for one) and
+    /// without long numbers (the ids of an account or a page), and no longer than a line should be.
+    static func scrub(_ text: String, champion: String? = nil) -> String {
+        var result = text.replacingOccurrences(of: "\n", with: " ")
+        if let champion, !champion.isEmpty { result = result.replacingOccurrences(of: champion, with: "<champion>") }
+        result = result.replacingOccurrences(of: "[0-9]{6,}", with: "#", options: .regularExpression)
+        return result.count > 240 ? String(result.prefix(240)) + "…" : result
+    }
+
     private static func stamp(_ date: Date) -> String {
         date.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
     }

@@ -1555,7 +1555,12 @@ extension SnapshotRunner.Delegate {
         let logOK: Bool = kept.count == ActivityLog.limit && kept.first?.hasSuffix("line 5") == true && kept.last?.hasSuffix("line \(ActivityLog.limit + 4)") == true
             && DiagnosticsReport.activity([]).contains("none recorded") && DiagnosticsReport.activity(kept).contains("line 5")
         let census: String = RunePageWriter.census([page(1, "Lanewise: Ahri"), page(2, "My Karthus"), page(50, "Preset", deletable: false)], own: 1)
-        check("diagnostics log", tallyOK && logOK && census == "3 pages (1 Lanewise's, 1 yours, 1 presets)" && SeasonLookupTally(asked: 9, used: 7, notUsable: 1, failed: 1).summary.contains("9 asked, 7 used"),
+        // An error's text goes in without the champion a page is named for and without ids.
+        let notSelected: String = RunePageWriter.WriteError.notSelected("Lanewise: Ahri").localizedDescription
+        let scrubbed: String = ActivityLog.scrub("Runes: \(notSelected) · Items: HTTP 404: no sets for 2874650917", champion: "Ahri")
+        let scrubOK: Bool = !scrubbed.contains("Ahri") && scrubbed.contains("Lanewise: <champion>") && !scrubbed.contains("2874650917")
+            && scrubbed.contains("HTTP 404") && ActivityLog.scrub(String(repeating: "x", count: 400)).count == 241
+        check("diagnostics log", tallyOK && logOK && scrubOK && census == "3 pages (1 Lanewise's, 1 yours, 1 presets)" && SeasonLookupTally(asked: 9, used: 7, notUsable: 1, failed: 1).summary.contains("9 asked, 7 used"),
               "\(tally.summary) | the last \(kept.count) lines are kept | \(census)")
 
         // Another account signs in on this Mac: nothing of the last one is kept while the new answers are awaited, and

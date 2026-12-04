@@ -83,7 +83,7 @@ struct RunePageWriter {
         do {
             created = try await client.send("POST", "/lol-perks/v1/pages", json: body)
         } catch {
-            steps.append("create failed: \(error.localizedDescription)")
+            steps.append("create failed: \(ActivityLog.scrub(error.localizedDescription, champion: championName))")
             throw error
         }
         guard let made = try? JSONDecoder().decode(LCUPerkPage.self, from: created) else {

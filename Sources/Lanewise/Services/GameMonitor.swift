@@ -700,7 +700,7 @@ final class GameMonitor {
         }
         guard !superseded else { return }
         ActivityLog.shared.record("Lock-in import: " + (problems.isEmpty ? "done (\(parts.isEmpty ? "nothing to set" : parts.joined(separator: ", ")))"
-                                                         : "set \(parts.isEmpty ? "nothing" : parts.joined(separator: ", ")); problems: \(problems.joined(separator: " · "))"))
+                                                         : "set \(parts.isEmpty ? "nothing" : parts.joined(separator: ", ")); problems: \(ActivityLog.scrub(problems.joined(separator: " · "), champion: info.name))"))
         loadoutImport = problems.isEmpty ? .imported(champion: info.name, parts: parts) : .failed(problems.joined(separator: " · "))
     }
 
