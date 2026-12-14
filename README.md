@@ -2,26 +2,47 @@
 
 # Lanewise
 
-A lightweight, native macOS companion and in-game overlay for League of Legends.
+[![Build](https://github.com/Aye-Shun/lanewise/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Aye-Shun/lanewise/actions/workflows/build.yml)
+[![Latest release](https://img.shields.io/github/v/release/Aye-Shun/lanewise)](https://github.com/Aye-Shun/lanewise/releases/latest)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-blue?logo=apple)
+![Swift 5.10+](https://img.shields.io/badge/Swift-5.10%2B-orange?logo=swift&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Lanewise sets up your runes, item build and summoner spells when you lock in, helps you pick and scout
-your lane, times enemy summoner spells and objectives, tracks your CS per minute, gold lead, next item and
-next skill during the game, and shows your match history with a grade and a timeline for every game, plus how
-today's session and your progress are going. Between games it has a tier list for every role and the runes,
-build and matchups of any champion, and for Teamfight Tactics a reference of the comps that are doing well. It uses the League client already running on your Mac plus public
-build data. No account, no API key, no Overwolf.
-
-Lanewise was called Recall before version 1.1. If you're upgrading, your settings carry over: quit Recall,
-delete it, and remove it from System Settings → General → Login Items.
+**A lightweight, native macOS companion and in-game overlay for League of Legends.**
 
 <p align="center">
   <img src="docs/screenshots/overlay.png" alt="The in-game HUD (left) and the Lanes tile as it appears in game while Tab is held (right)" width="640">
 </p>
 
+## Highlights
+
+- **Champ select:** sets up your runes, item build and summoner spells when you lock in, and helps you
+  pick and scout your lane
+- **In game:** times enemy summoner spells and objectives, and tracks your CS per minute, gold lead,
+  next item and next skill
+- **After the game:** your match history with a grade and a timeline for every game, plus how today's
+  session and your progress are going
+- **Between games:** a tier list for every role, the runes, build and matchups of any champion, and for
+  Teamfight Tactics a reference of the comps that are doing well
 - **Native:** Swift and SwiftUI, a ~5 MB download that idles at 0% CPU
 - **Hands off the game:** only Riot's local APIs (the League client's local API and the official
   Live Client Data API); no code injection, no memory reading, no automation of gameplay
 - **Mac-like:** light and dark appearance, your system accent color, a sidebar, an inspector, ⌘ shortcuts
+
+It uses the League client already running on your Mac plus public build data. No account, no API key,
+no Overwolf.
+
+## Contents
+
+- [Download](#download)
+- [Features](#features): [Champ select](#champ-select) · [Queue](#queue) · [In-game HUD](#in-game-hud) ·
+  [Lanes tile](#lanes-tile) · [After the game](#after-the-game) · [Between games](#between-games) ·
+  [Main window](#main-window)
+- [Using Lanewise](#using-lanewise)
+- [How it works](#how-it-works)
+- [Build from source](#build-from-source)
+- [Development](#development)
+- [License](#license) · [Disclaimer](#disclaimer)
 
 ## Download
 
@@ -42,6 +63,11 @@ offer it, and *Update and Reopen* downloads it, checks it, puts it in place of t
 Lanewise with your settings as they were. *Lanewise → Check for Updates…* (also in the menu bar menu) looks
 right away. This works for the app in your Applications folder; a copy built from source is rebuilt instead.
 If the new version can't open on this Mac, the one you had is put back and Lanewise says so.
+
+### Upgrading from Recall
+
+Lanewise was called Recall before version 1.1. If you're upgrading, your settings carry over: quit Recall,
+delete it, and remove it from System Settings → General → Login Items.
 
 ## Features
 
