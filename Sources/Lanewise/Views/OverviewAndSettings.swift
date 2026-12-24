@@ -629,6 +629,13 @@ struct PrivacySettings: View {
 
 struct ReleaseNotesView: View {
     private let releases: [(String, [String])] = [
+        ("1.6.2", [
+            "TFT Comps shows comps again. OP.GG changed how it sends them, and Lanewise dropped every one. OP.GG no longer gives unit positions or the boards for earlier levels, so those are missing for now",
+            "Ranks and recent games are looked up again for every game, instead of staying as they were when Lanewise first saw a player",
+            "Player Lookup no longer shows an error for a player with no recent games",
+            "When OP.GG sends something Lanewise can't read, the last good answer is used, up to a week old",
+            "Lanewise notices a new League patch while it is running, and stays on the last complete one until all of the new files are out",
+        ]),
         ("1.6.1", [
             "Spell Timers shows the game time each marked spell is back, under the enemy's name, so you can type it to your team",
             "The copied timers were never going to paste into League's chat: the game ignores text copied outside it. Lanewise no longer says they will; the copy is for Discord or another app",
