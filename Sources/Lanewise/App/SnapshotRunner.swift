@@ -298,6 +298,7 @@ enum SnapshotRunner {
                 var tftURLs: [URL?] = []
                 // The other lists open on the unit the first comp is built around, and on its first item.
                 let carry: TFTUnit? = tft.decks?.value?.first?.final.unitsByImportance.first
+                if scene == "tft", let first = tft.decks?.value?.first { await tft.ensureLayout(first) }
                 if scene == "tft-search", let carry {
                     navigation.tftQuery = tft.statics.championName(carry.key)
                 } else if scene == "tft-units" {
@@ -469,12 +470,12 @@ extension SnapshotRunner.Delegate {
             && mel?.items == ["DA_BlueBuff"] && mel?.stars == 3 && viego.final.hasPositions
         check("TFT board", boardOK, "carries first: \(order); Viego on hex 2,3 with \(carry?.items.count ?? 0) items; an empty item slot is skipped")
         let traits: [String] = viego.final.traits.map { "\($0.units) \($0.key)" }
-        let stagesOK: Bool = viego.stages == [.early, .final] && viego.early?.level == 5 && viego.early?.units.first?.key == "DA_Braum19"
-            && viego.board(.middle) == viego.final && traits.first == "4 DA_Slayer19" && viego.final.traits.last?.isActive == false
-        check("TFT stages and traits", stagesOK, "boards: \(viego.stages.map(\.rawValue)), the early one at level \(viego.early?.level ?? 0); traits, highest tier first: \(traits)")
+        let stagesOK: Bool = viego.earlier.map(\.level) == [5] && viego.earlier.first?.units.first?.key == "DA_Braum19"
+            && traits.first == "4 DA_Slayer19" && viego.final.traits.last?.isActive == false
+        check("TFT stages and traits", stagesOK, "earlier boards at levels \(viego.earlier.compactMap(\.level)); traits, highest tier first: \(traits)")
         // OP.GG sends 0, 0 when it has no hex; an unreadable unit is skipped, the rest of the comp stays.
-        let unplacedOK: Bool = !jhin.final.hasPositions && jhin.final.units.count == 2 && jhin.final.unit(x: 0, y: 0) == nil && jhin.stages == [.final]
-        check("TFT comp without positions", unplacedOK, "\(jhin.final.units.count) of 3 units kept, none on a hex, \(jhin.stages.count) board")
+        let unplacedOK: Bool = !jhin.final.hasPositions && jhin.final.units.count == 2 && jhin.final.unit(x: 0, y: 0) == nil && jhin.earlier.isEmpty
+        check("TFT comp without positions", unplacedOK, "\(jhin.final.units.count) of 3 units kept, none on a hex, no earlier board")
 
         guard let recipes = try? TFTStore.parseRecipes(Data(Fixtures.tftItems.utf8)) else {
             check("TFT item recipes", false, "did not decode")

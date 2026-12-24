@@ -3,7 +3,8 @@ import Observation
 
 /// Loads what the TFT Comps screen shows, when that screen opens and not before: OP.GG's meta comps and item
 /// recipes, and Riot's names and icons for them; then, for a unit or an item that is opened, OP.GG's item statistics
-/// for it (the unit's or item's id is all that request carries). All of it is public and the same for everyone;
+/// for it (the unit's or item's id is all that request carries), and for a comp that is opened, MetaTFT's board for it.
+/// All of it is public and the same for everyone;
 /// nothing about the player or a game is sent, and no TFT game is ever read.
 @Observable @MainActor
 final class TFTStore {
@@ -18,6 +19,9 @@ final class TFTStore {
     private(set) var unitBuilds: [String: MetaLoad<TFTUnitBuilds>] = [:]
     /// The units that hold the items that have been opened, by item id.
     private(set) var itemHolders: [String: MetaLoad<[TFTItemHolder]>] = [:]
+    /// MetaTFT's hexes and earlier boards for the comps that have been opened, by comp id; nil inside `loaded` when
+    /// MetaTFT has no comp that is close enough.
+    private(set) var layouts: [String: MetaLoad<TFTLayout?>] = [:]
     /// A load of the comps, recipes and names is under way.
     private(set) var isLoading = false
 
@@ -141,6 +145,38 @@ final class TFTStore {
             }
             guard let self else { return }
             if result.value != nil || self.itemHolders[item]?.value == nil { self.itemHolders[item] = result }
+            if result.value != nil { self.detailLoadedAt[key] = Date() }
+            self.detailTasks[key] = nil
+        }
+        detailTasks[key] = task
+        await task.value
+    }
+
+    /// Where a comp's units stand and the boards on the way to it, asked for when the comp opens. Kept for six hours;
+    /// after a failed load, the next one is when the comp is opened again.
+    func ensureLayout(_ deck: TFTDeck) async {
+        // OP.GG's own, if it brings them back.
+        if deck.final.hasPositions, !deck.earlier.isEmpty { return }
+        let key = "layout:" + deck.id
+        if layouts[deck.id]?.value != nil, isFresh(key) { return }
+        if let running = detailTasks[key] {
+            await running.value
+            return
+        }
+        if layouts[deck.id]?.value == nil { layouts[deck.id] = .loading }
+        let task = Task { [weak self] in
+            let result: MetaLoad<TFTLayout?>
+            do {
+                if let comp = MetaTFT.match(deck, in: try await MetaTFTClient.shared.comps()) {
+                    result = .loaded(try await MetaTFTClient.shared.layout(comp))
+                } else {
+                    result = .loaded(nil)
+                }
+            } catch {
+                result = .failed(error.localizedDescription)
+            }
+            guard let self else { return }
+            if result.value != nil || self.layouts[deck.id]?.value == nil { self.layouts[deck.id] = result }
             if result.value != nil { self.detailLoadedAt[key] = Date() }
             self.detailTasks[key] = nil
         }

@@ -1,0 +1,50 @@
+{
+ "results": {
+  "data": {
+   "cluster_id": 431,
+   "tft_set": "TFTSet19",
+   "cluster_details": {
+    "431000": {
+     "Cluster": 431000,
+     "units_string": "DA_Annie19, DA_Ashe19, DA_Lulu19, DA_Syndra19, DA_Taric19, DA_Yorick19, DA_Zac19, DA_Ziggs19",
+     "name_string": "DA_OceanSong19, DA_Ashe19, DA_Annie19",
+     "overall": {
+      "count": 80746,
+      "avg": 4.2641
+     }
+    },
+    "431001": {
+     "Cluster": 431001,
+     "units_string": "DA_Garen19, DA_Karthus19, DA_Mel19, DA_Mordekaiser19, DA_Nidalee19, DA_Olaf19, DA_Rell19, DA_Viego19, DA_Yorick19",
+     "name_string": "DA_Pentakill19, DA_Yorick19",
+     "overall": {
+      "count": 87935,
+      "avg": 4.2852
+     }
+    },
+    "431003": {
+     "Cluster": 431003,
+     "units_string": "DA_Jax19, DA_KSante19, DA_Kennen19, DA_Leona19, DA_Lillia19, DA_Nasus19, DA_Seraphine19_Indie, DA_Vi19",
+     "name_string": "DA_Kennen19_HeroAugment, DA_Nasus19",
+     "overall": {
+      "count": 3494,
+      "avg": 4.4204
+     }
+    },
+    "431005": {
+     "Cluster": 431005,
+     "units_string": "DA_Jax19, DA_KSante19, DA_Kennen19, DA_Leona19, DA_Lillia19, DA_Nasus19, DA_Seraphine19_Indie, DA_Vi19",
+     "name_string": "DA_Bodyguard19, DA_Jax19, DA_Seraphine19_Indie",
+     "overall": {
+      "count": 190592,
+      "avg": 4.2904
+     }
+    }
+   }
+  }
+ },
+ "updated": 1798144591474,
+ "tft_set": "TFTSet19",
+ "queue_id": 1100,
+ "cluster_id": 431
+}

@@ -19,7 +19,7 @@ final class OPGGPayloadTests: LanewiseTestCase {
         XCTAssertEqual(deck.avgPlacement, 3.91)
         XCTAssertEqual(deck.top4Rate, 0.6085)
         XCTAssertEqual(deck.games, 52330)
-        XCTAssertEqual(deck.stages, [.final])
+        XCTAssertTrue(deck.earlier.isEmpty)
         XCTAssertFalse(deck.final.hasPositions)
         XCTAssertEqual(deck.final.units.count, 9)
         XCTAssertEqual(deck.final.unitsByImportance.first?.key, "DA_Mordekaiser19")
@@ -38,7 +38,7 @@ final class OPGGPayloadTests: LanewiseTestCase {
         let (decks, games) = try TFTStore.parseDecks(data)
         XCTAssertEqual(decks.map(\.id), ["deck-op", "deck-s"])
         XCTAssertEqual(games, 761_944)
-        XCTAssertEqual(decks.last?.stages, [.early, .final])
+        XCTAssertEqual(decks.last?.earlier.map(\.level), [5])
         XCTAssertEqual(decks.last?.final.traits.last?.isActive, false)
     }
 

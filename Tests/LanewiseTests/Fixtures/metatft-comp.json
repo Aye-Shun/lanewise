@@ -1,0 +1,377 @@
+{
+ "results": {
+  "cluster": "431001",
+  "positioning": {
+   "units": {
+    "DA_Garen19": {
+     "unit": "DA_Garen19",
+     "positions": [
+      {
+       "cell": "cell_26",
+       "count": 66223
+      },
+      {
+       "cell": "cell_25",
+       "count": 57045
+      },
+      {
+       "cell": "cell_24",
+       "count": 47136
+      },
+      {
+       "cell": "cell_27",
+       "count": 34187
+      },
+      {
+       "cell": "cell_23",
+       "count": 21571
+      },
+      {
+       "cell": "cell_18",
+       "count": 4707
+      }
+     ]
+    },
+    "DA_Karthus19": {
+     "unit": "DA_Karthus19",
+     "positions": [
+      {
+       "cell": "cell_2",
+       "count": 66070
+      },
+      {
+       "cell": "cell_1",
+       "count": 65594
+      },
+      {
+       "cell": "cell_7",
+       "count": 44642
+      },
+      {
+       "cell": "cell_3",
+       "count": 38032
+      },
+      {
+       "cell": "cell_6",
+       "count": 37915
+      },
+      {
+       "cell": "cell_5",
+       "count": 31921
+      }
+     ]
+    },
+    "DA_Mel19": {
+     "unit": "DA_Mel19",
+     "positions": [
+      {
+       "cell": "cell_7",
+       "count": 78808
+      },
+      {
+       "cell": "cell_1",
+       "count": 42090
+      },
+      {
+       "cell": "cell_6",
+       "count": 23357
+      },
+      {
+       "cell": "cell_2",
+       "count": 23315
+      },
+      {
+       "cell": "cell_3",
+       "count": 19225
+      },
+      {
+       "cell": "cell_4",
+       "count": 18770
+      }
+     ]
+    },
+    "DA_Mordekaiser19": {
+     "unit": "DA_Mordekaiser19",
+     "positions": [
+      {
+       "cell": "cell_14",
+       "count": 106518
+      },
+      {
+       "cell": "cell_8",
+       "count": 57032
+      },
+      {
+       "cell": "cell_9",
+       "count": 14697
+      },
+      {
+       "cell": "cell_6",
+       "count": 14487
+      },
+      {
+       "cell": "cell_7",
+       "count": 12195
+      },
+      {
+       "cell": "cell_15",
+       "count": 12082
+      }
+     ]
+    },
+    "DA_Nidalee19": {
+     "unit": "DA_Nidalee19",
+     "positions": [
+      {
+       "cell": "cell_1",
+       "count": 42514
+      },
+      {
+       "cell": "cell_7",
+       "count": 22818
+      },
+      {
+       "cell": "cell_2",
+       "count": 15749
+      },
+      {
+       "cell": "cell_6",
+       "count": 14433
+      },
+      {
+       "cell": "cell_3",
+       "count": 12515
+      },
+      {
+       "cell": "cell_5",
+       "count": 11597
+      }
+     ]
+    },
+    "DA_Olaf19": {
+     "unit": "DA_Olaf19",
+     "positions": [
+      {
+       "cell": "cell_24",
+       "count": 62798
+      },
+      {
+       "cell": "cell_25",
+       "count": 58635
+      },
+      {
+       "cell": "cell_26",
+       "count": 51999
+      },
+      {
+       "cell": "cell_27",
+       "count": 45744
+      },
+      {
+       "cell": "cell_23",
+       "count": 39368
+      },
+      {
+       "cell": "cell_28",
+       "count": 13180
+      }
+     ]
+    },
+    "DA_Rell19": {
+     "unit": "DA_Rell19",
+     "positions": [
+      {
+       "cell": "cell_24",
+       "count": 23751
+      },
+      {
+       "cell": "cell_25",
+       "count": 21324
+      },
+      {
+       "cell": "cell_26",
+       "count": 19000
+      },
+      {
+       "cell": "cell_27",
+       "count": 13076
+      },
+      {
+       "cell": "cell_23",
+       "count": 12766
+      },
+      {
+       "cell": "cell_17",
+       "count": 2123
+      }
+     ]
+    },
+    "DA_Viego19": {
+     "unit": "DA_Viego19",
+     "positions": [
+      {
+       "cell": "cell_24",
+       "count": 46335
+      },
+      {
+       "cell": "cell_25",
+       "count": 38113
+      },
+      {
+       "cell": "cell_23",
+       "count": 35493
+      },
+      {
+       "cell": "cell_26",
+       "count": 35058
+      },
+      {
+       "cell": "cell_16",
+       "count": 12453
+      },
+      {
+       "cell": "cell_27",
+       "count": 11985
+      }
+     ]
+    },
+    "DA_Yorick19": {
+     "unit": "DA_Yorick19",
+     "positions": [
+      {
+       "cell": "cell_25",
+       "count": 93638
+      },
+      {
+       "cell": "cell_26",
+       "count": 65397
+      },
+      {
+       "cell": "cell_24",
+       "count": 49230
+      },
+      {
+       "cell": "cell_27",
+       "count": 38147
+      },
+      {
+       "cell": "cell_23",
+       "count": 21940
+      },
+      {
+       "cell": "cell_17",
+       "count": 4238
+      }
+     ]
+    }
+   }
+  },
+  "early_options": {
+   "4": [
+    {
+     "cluster": "431001",
+     "level": 4,
+     "unit_list": "DA_Gnar19&DA_Karthus19&DA_Olaf19&DA_Taric19",
+     "count": 7703,
+     "avg": 4.2674,
+     "win": 0.6621
+    },
+    {
+     "cluster": "431001",
+     "level": 4,
+     "unit_list": "DA_Gnar19&DA_Gragas19&DA_Karthus19&DA_Olaf19",
+     "count": 2817,
+     "avg": 4.1974,
+     "win": 0.6734
+    },
+    {
+     "cluster": "431001",
+     "level": 4,
+     "unit_list": "DA_Annie19&DA_Gnar19&DA_Karthus19&DA_Olaf19",
+     "count": 9190,
+     "avg": 4.1322,
+     "win": 0.7059
+    }
+   ],
+   "5": [
+    {
+     "cluster": "431001",
+     "level": 5,
+     "unit_list": "DA_Annie19&DA_Gnar19&DA_Karthus19&DA_Olaf19&DA_Samira19",
+     "count": 1630,
+     "avg": 3.9828,
+     "win": 0.7767
+    },
+    {
+     "cluster": "431001",
+     "level": 5,
+     "unit_list": "DA_Gnar19&DA_Karthus19&DA_Olaf19&DA_Taric19&DA_Viego19",
+     "count": 1607,
+     "avg": 4.122,
+     "win": 0.7088
+    },
+    {
+     "cluster": "431001",
+     "level": 5,
+     "unit_list": "DA_Annie19&DA_Gnar19&DA_Karthus19&DA_Olaf19&DA_Viego19",
+     "count": 3747,
+     "avg": 4.1452,
+     "win": 0.7227
+    }
+   ],
+   "6": [
+    {
+     "cluster": "431001",
+     "level": 6,
+     "unit_list": "DA_Annie19&DA_Gnar19&DA_Karthus19&DA_Kayn19&DA_Olaf19&DA_Viego19",
+     "count": 642,
+     "avg": 4.1075,
+     "win": 0.5125
+    },
+    {
+     "cluster": "431001",
+     "level": 6,
+     "unit_list": "DA_Annie19&DA_Gnar19&DA_Gragas19&DA_Karthus19&DA_Olaf19&DA_Taric19",
+     "count": 477,
+     "avg": 4.3291,
+     "win": 0.5723
+    },
+    {
+     "cluster": "431001",
+     "level": 6,
+     "unit_list": "DA_Annie19&DA_Gnar19&DA_Karthus19&DA_Olaf19&DA_Samira19&DA_Viego19",
+     "count": 846,
+     "avg": 4.3889,
+     "win": 0.4764
+    }
+   ],
+   "7": [
+    {
+     "cluster": "431001",
+     "level": 7,
+     "unit_list": "DA_Annie19&DA_Garen19&DA_Gnar19&DA_Karthus19&DA_Kayle19&DA_Olaf19&DA_Viego19",
+     "count": 1165,
+     "avg": 4.1545,
+     "win": 0.6884
+    },
+    {
+     "cluster": "431001",
+     "level": 7,
+     "unit_list": "DA_Annie19&DA_Gnar19&DA_Karthus19&DA_Kayle19&DA_Mordekaiser19&DA_Olaf19&DA_Viego19",
+     "count": 1001,
+     "avg": 3.7612,
+     "win": 0.7243
+    },
+    {
+     "cluster": "431001",
+     "level": 7,
+     "unit_list": "DA_Gnar19&DA_Karthus19&DA_Kayle19&DA_Mordekaiser19&DA_Olaf19&DA_Viego19&DA_Yorick19",
+     "count": 2824,
+     "avg": 3.7054,
+     "win": 0.7348
+    }
+   ]
+  }
+ },
+ "cluster_id": 431
+}

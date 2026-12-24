@@ -2,7 +2,7 @@ import Foundation
 
 // Teamfight Tactics comps, units and items, as a reference to read before or between games. Everything here is
 // static data that exists before a game starts: OP.GG's meta comps, item recipes and item statistics across everyone's
-// games, and Riot's names and icons. Nothing reads a TFT game, which is what Riot's rules for TFT tools ask for (no
+// games, MetaTFT's boards for those comps (`MetaTFT.swift`), and Riot's names and icons. Nothing reads a TFT game, which is what Riot's rules for TFT tools ask for (no
 // suggestions from the current game state).
 
 // MARK: - OP.GG payloads
@@ -211,6 +211,8 @@ struct TFTBoard: Equatable {
     var level: Int?
     var units: [TFTUnit]
     var traits: [TFTTraitCount]
+    /// How often this board wins its round, for MetaTFT's boards on the way to a comp.
+    var roundWinRate: Double?
 
     static let columns = 7
     static let rows = 4
@@ -220,7 +222,7 @@ struct TFTBoard: Equatable {
         units.first { $0.x == x && $0.y == y }
     }
 
-    /// OP.GG has a hex for the units of this board. About half the comps come without (every unit at 0, 0).
+    /// The units of this board have hexes. OP.GG's comps come without (every unit at 0, 0, or none given).
     var hasPositions: Bool {
         units.contains { $0.x != nil && $0.y != nil }
     }
@@ -253,8 +255,8 @@ struct TFTDeck: Identifiable, Equatable {
     var pickRate: Double?
     var games: Int?
     var final: TFTBoard
-    var early: TFTBoard?
-    var middle: TFTBoard?
+    /// The boards on the way there, in the order of a game.
+    var earlier: [TFTBoard]
 
     init?(_ deck: TFTDecksResponse.Deck) {
         guard let id = deck.id, let board = Self.board(units: deck.units, traits: deck.traits, level: nil), !board.units.isEmpty else { return nil }
@@ -269,8 +271,9 @@ struct TFTDeck: Identifiable, Equatable {
         pickRate = numbers?.pickRate
         games = numbers?.compsCount
         final = board
-        early = (deck.early?.value).flatMap { Self.board(units: $0.units, traits: $0.traits, level: $0.level?.value) }
-        middle = (deck.middle?.value).flatMap { Self.board(units: $0.units, traits: $0.traits, level: $0.level?.value) }
+        earlier = [deck.early, deck.middle].compactMap { $0?.value }.compactMap {
+            Self.board(units: $0.units, traits: $0.traits, level: $0.level?.value)
+        }
     }
 
     private static func board(units: [Lossy<TFTDecksResponse.Unit>]?, traits: TFTDecksResponse.Traits?, level: Int?) -> TFTBoard? {
@@ -307,33 +310,35 @@ struct TFTDeck: Identifiable, Equatable {
         return TFTBoard(level: level, units: result, traits: counts)
     }
 
-    /// The boards there are, in the order of a game.
-    var stages: [TFTStage] {
-        var stages: [TFTStage] = []
-        if early != nil { stages.append(.early) }
-        if middle != nil { stages.append(.middle) }
-        stages.append(.final)
-        return stages
-    }
-
-    func board(_ stage: TFTStage) -> TFTBoard {
-        switch stage {
-        case .early: early ?? final
-        case .middle: middle ?? final
-        case .final: final
+    /// The comp with MetaTFT's hexes and earlier boards, where OP.GG gives none of its own.
+    func adding(_ layout: TFTLayout) -> TFTDeck {
+        var deck = self
+        if !final.hasPositions {
+            let spots = layout.arrange(final.units.map(\.key))
+            var placed: Set<String> = []
+            for index in deck.final.units.indices {
+                let key = deck.final.units[index].key
+                // A second copy of a unit has no hex of its own.
+                guard let spot = spots[key], placed.insert(key).inserted else { continue }
+                deck.final.units[index].x = spot.x
+                deck.final.units[index].y = spot.y
+            }
         }
+        if earlier.isEmpty {
+            let core = Set(final.units.filter(\.isCore).map(\.key))
+            deck.earlier = layout.earlier.map { board in
+                var board = board
+                for index in board.units.indices { board.units[index].isCore = core.contains(board.units[index].key) }
+                return board
+            }
+        }
+        return deck
     }
 
     /// Where the tier sorts: OP first, then S, A, B...; an unknown tier last.
     static func tierRank(_ tier: String?) -> Int {
         ["OP", "S", "A", "B", "C", "D"].firstIndex(of: tier?.uppercased() ?? "") ?? 99
     }
-}
-
-enum TFTStage: String, CaseIterable, Identifiable {
-    case early, middle, final
-
-    var id: String { rawValue }
 }
 
 /// What two components make: the classic eight-by-eight sheet.

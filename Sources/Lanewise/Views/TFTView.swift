@@ -302,7 +302,8 @@ struct TFTView: View {
         switch navigation.tftTab {
         case .comps:
             if let deck = currentDeck {
-                TFTDeckPage(deck: deck, statics: store.statics, recipes: store.recipes?.value)
+                TFTDeckPage(base: deck, layout: store.layouts[deck.id], statics: store.statics, recipes: store.recipes?.value)
+                    .task(id: deck.id) { await store.ensureLayout(deck) }
                     // A different comp starts at the top, on its final board.
                     .id(deck.id)
             } else if case .failed? = store.decks {
@@ -310,7 +311,7 @@ struct TFTView: View {
                                        description: Text("OP.GG's TFT comps couldn't be loaded. Lanewise tries again in a moment."))
             } else {
                 ContentUnavailableView("TFT Comps", systemImage: "hexagon",
-                                       description: Text("Boards, items and traits of the comps that are doing well, from OP.GG."))
+                                       description: Text("Boards, items and traits of the comps that are doing well, from OP.GG and MetaTFT."))
             }
         case .units:
             if let unit = currentUnit {
@@ -473,18 +474,27 @@ private struct TFTDeckRow: View {
 
 private struct TFTDeckPage: View {
     @Environment(Navigation.self) private var navigation
-    let deck: TFTDeck
-    let statics: TFTStatic
-    let recipes: TFTRecipes?
-    @State private var stage: TFTStage = .final
+    private let deck: TFTDeck
+    private let layout: MetaLoad<TFTLayout?>?
+    private let statics: TFTStatic
+    private let recipes: TFTRecipes?
+    /// Which of the comp's earlier boards is shown; nil is the final one.
+    @State private var earlier: Int?
+
+    init(base: TFTDeck, layout: MetaLoad<TFTLayout?>?, statics: TFTStatic, recipes: TFTRecipes?) {
+        deck = layout?.value.flatMap { $0 }.map(base.adding) ?? base
+        self.layout = layout
+        self.statics = statics
+        self.recipes = recipes
+    }
 
     var body: some View {
-        let board = deck.board(stage)
+        let board = earlier.flatMap { deck.earlier.indices.contains($0) ? deck.earlier[$0] : nil } ?? deck.final
         DetailPage {
             header
             boardSection(board)
             unitsSection(board)
-            traitsSection(board)
+            if !board.traits.isEmpty { traitsSection(board) }
             if let recipes, !recipes.isEmpty {
                 TFTRecipeSheet(recipes: recipes, statics: statics)
             }
@@ -518,16 +528,15 @@ private struct TFTDeckPage: View {
     }
 
     private func boardSection(_ board: TFTBoard) -> some View {
-        InsetSection("Board", trailing: board.level.map { "Level \($0)" },
-                     footer: board.hasPositions
-                         ? "The front row is at the top, the way your side of the board looks in game. A ring marks the units the comp is built around."
-                         : nil,
+        InsetSection("Board", trailing: board.roundWinRate.map { "Wins \(Format.percent($0)) of its rounds" },
+                     footer: boardFooter(board),
                      accessory: {
-            if deck.stages.count > 1 {
-                Picker("Stage", selection: $stage) {
-                    ForEach(deck.stages) { option in
-                        Text(Self.label(option, deck)).tag(option)
+            if !deck.earlier.isEmpty {
+                Picker("Stage", selection: $earlier) {
+                    ForEach(deck.earlier.indices, id: \.self) { index in
+                        Text(deck.earlier[index].level.map { "Level \($0)" } ?? "Early").tag(Int?.some(index))
                     }
+                    Text("Final").tag(Int?.none)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -542,7 +551,7 @@ private struct TFTDeckPage: View {
             } else {
                 InsetRow {
                     Image(systemName: "hexagon").font(.system(size: 13)).foregroundStyle(Palette.secondaryLabel)
-                    Text("OP.GG has no positions for this board. The units and their items are below.")
+                    Text(missingBoard(board))
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.secondaryLabel)
                 }
@@ -550,16 +559,33 @@ private struct TFTDeckPage: View {
         }
     }
 
-    private static func label(_ stage: TFTStage, _ deck: TFTDeck) -> String {
-        switch stage {
-        case .early: deck.early?.level.map { "Level \($0)" } ?? "Early"
-        case .middle: deck.middle?.level.map { "Level \($0)" } ?? "Middle"
-        case .final: "Final"
+    /// What the board section says instead of a board.
+    private func missingBoard(_ board: TFTBoard) -> String {
+        if board.level != nil { return "MetaTFT gives the units for this level, not where they stand." }
+        return switch layout {
+        case .loaded(.some): "MetaTFT has no usual positions for these units."
+        case .loaded(.none): "MetaTFT has no comp close enough to this one, so there is no board to show."
+        case .failed: "MetaTFT, where the boards come from, isn't answering. Lanewise asks again when you reopen this comp."
+        case .loading, nil: "Loading the board from MetaTFT…"
         }
     }
 
+    private func boardFooter(_ board: TFTBoard) -> String? {
+        var parts: [String] = []
+        if board.hasPositions {
+            parts.append("The front row is at the top, the way your side of the board looks in game. A ring marks the units the comp is built around.")
+            let unplaced = board.units.filter { $0.x == nil }.map { statics.championName($0.key) }
+            if !unplaced.isEmpty { parts.append("No usual position for \(ListFormatter.localizedString(byJoining: unplaced)).") }
+        }
+        if layout?.value.flatMap({ $0 }) != nil {
+            parts.append(board.level == nil ? "Where players most often put each unit, from MetaTFT."
+                                            : "The board played most at this level on the way to this comp, from MetaTFT.")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
     private func unitsSection(_ board: TFTBoard) -> some View {
-        InsetSection("Units and items", trailing: "\(board.units.count) units",
+        InsetSection(board.level == nil ? "Units and items" : "Units", trailing: "\(board.units.count) units",
                      footer: "Click a unit for the items it is given most, or an item for the units that hold it most.") {
             ForEach(Array(board.unitsByImportance.enumerated()), id: \.element.id) { index, unit in
                 if index > 0 { RowDivider(inset: 52) }
