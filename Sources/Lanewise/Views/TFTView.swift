@@ -26,12 +26,14 @@ struct TFTView: View {
         }
         .task {
             await store.ensure()
-            // Something didn't arrive (the recipes, one of Riot's files): ask again while the screen is open.
+            // While the screen is open: ask again for what didn't arrive (the recipes, one of Riot's files), and look
+            // for a new patch.
             var tries = 0
-            while !store.isComplete, tries < Self.retries, !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(TFTStore.retryAfter + 5))
+            while !Task.isCancelled {
+                let isRetry = !store.isComplete && tries < Self.retries
+                if isRetry { tries += 1 }
+                try? await Task.sleep(for: .seconds((isRetry ? TFTStore.retryAfter : store.patchCheck) + 5))
                 if Task.isCancelled { break }
-                tries += 1
                 await store.ensure()
             }
         }
@@ -131,7 +133,7 @@ struct TFTView: View {
         }
     }
 
-    /// "12 of 31 comps" on the left, and for the comps the games behind OP.GG's numbers on the right.
+    /// "12 of 31 comps" on the left, and for the comps the games and the patch behind OP.GG's numbers on the right.
     private var caption: some View {
         let searching = !TFTSearch.terms(navigation.tftQuery).isEmpty
         let counts: (shown: Int, all: Int, noun: String)
@@ -143,8 +145,9 @@ struct TFTView: View {
         return HStack {
             Text(searching ? "\(counts.shown) of \(counts.all) \(counts.noun)" : "\(counts.all) \(counts.noun)")
             Spacer()
-            if navigation.tftTab == .comps, let games = store.sampleGames {
-                Text("\(Format.compact(games)) games")
+            if navigation.tftTab == .comps {
+                let facts = [store.sampleGames.map { "\(Format.compact($0)) games" }, store.patch.map { "Patch \($0)" }]
+                Text(facts.compactMap { $0 }.joined(separator: " · "))
             }
         }
         .font(.system(size: 11))
@@ -303,7 +306,7 @@ struct TFTView: View {
         case .comps:
             if let deck = currentDeck {
                 TFTDeckPage(base: deck, layout: store.layouts[deck.id], statics: store.statics, recipes: store.recipes?.value)
-                    .task(id: deck.id) { await store.ensureLayout(deck) }
+                    .task(id: deck.id + store.edition) { await store.ensureLayout(deck) }
                     // A different comp starts at the top, on its final board.
                     .id(deck.id)
             } else if case .failed? = store.decks {

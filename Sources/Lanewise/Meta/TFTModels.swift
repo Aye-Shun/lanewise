@@ -31,6 +31,8 @@ struct TFTDecksResponse: Decodable {
     struct Metadata: Decodable {
         /// Games behind the statistics.
         var gameStatCounts: Int?
+        /// The TFT patch they are from ("19.2b").
+        var patch: String?
     }
 
     struct Deck: Decodable {

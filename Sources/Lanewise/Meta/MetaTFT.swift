@@ -112,6 +112,20 @@ enum MetaTFT {
         var results: Results
     }
 
+    private struct PatchFile: Decodable {
+        var patch: String
+        var b_patch_version: String?
+    }
+
+    /// The TFT patch that is live, written as OP.GG writes it: "19.2b". Riot's Data Dragon doesn't have the letter.
+    static func parsePatch(_ data: Data) -> String? {
+        guard let file = try? JSONDecoder().decode(PatchFile.self, from: data) else { return nil }
+        let patch = file.patch + (file.b_patch_version ?? "")
+        // It goes into file names.
+        let isPlain = !patch.isEmpty && patch.count <= 12 && patch.allSatisfy { $0.isASCII && ($0.isNumber || $0.isLetter || $0 == ".") }
+        return isPlain ? patch : nil
+    }
+
     /// MetaTFT's comps; nil when the answer isn't one (an empty list is no answer either).
     static func parseComps(_ data: Data) -> [MetaTFTComp]? {
         guard let contents = try? JSONDecoder().decode(CompsFile.self, from: data).results.data else { return nil }
@@ -176,7 +190,9 @@ enum MetaTFT {
 }
 
 /// Reads MetaTFT's two files: the list of comps once, and a comp's own file when that comp is opened. Both are kept
-/// for six hours, and a copy up to a week old stands in when MetaTFT doesn't answer. Nothing is asked twice in a row.
+/// for six hours, and a copy up to a week old stands in when MetaTFT doesn't answer, but only within a patch: a new
+/// patch asks for everything again. Which patch is live is a file of a hundred bytes, asked for every ten minutes at
+/// most while TFT Comps is open.
 actor MetaTFTClient {
     static let shared = MetaTFTClient()
 
@@ -186,15 +202,33 @@ actor MetaTFTClient {
         var errorDescription: String? { "MetaTFT isn't answering right now" }
     }
 
-    private static let base = "https://api-hc.metatft.com/tft-comps-api"
+    private static let base = "https://api-hc.metatft.com"
     private static let maxAge: TimeInterval = 6 * 3600
+    /// How long the live patch is taken for granted.
+    private let patchAge: TimeInterval
+    private static let patchKey = "metatft-patch"
+    private var patch: (date: Date, name: String)?
     private var memory: [String: (date: Date, data: Data)] = [:]
     private var inFlight: [String: Task<Data, Error>] = [:]
     /// After an answer that wasn't one, MetaTFT is left alone until this date.
     private var pausedUntil: Date?
 
+    init(patchAge: TimeInterval = 600) {
+        self.patchAge = patchAge
+    }
+
+    /// The TFT patch that is live now. Without an answer it is the last one known, or nil if there never was one.
+    func livePatch() async -> String? {
+        if let patch, Date().timeIntervalSince(patch.date) < patchAge { return patch.name }
+        let data = try? await get("tft-stat-api/patch", key: Self.patchKey, maxAge: patchAge) { MetaTFT.parsePatch($0) != nil }
+        guard let name = data.flatMap(MetaTFT.parsePatch) else { return patch?.name }
+        patch = (Date(), name)
+        return name
+    }
+
     func comps() async throws -> [MetaTFTComp] {
-        let data = try await get("comps_data?queue=1100", key: "metatft-comps") { MetaTFT.parseComps($0) != nil }
+        let patch = await livePatch() ?? ""
+        let data = try await get("tft-comps-api/comps_data?queue=1100", key: "metatft-\(patch)-comps") { MetaTFT.parseComps($0) != nil }
         guard let comps = MetaTFT.parseComps(data) else { throw MetaTFTError.unavailable }
         return comps
     }
@@ -202,16 +236,17 @@ actor MetaTFTClient {
     func layout(_ comp: MetaTFTComp) async throws -> TFTLayout {
         // The id goes into a file name and an address, and is a plain number.
         guard Int(comp.id) != nil else { throw MetaTFTError.unavailable }
-        let data = try await get("comp_details?comp=\(comp.id)&cluster_id=\(comp.cluster)", key: "metatft-comp-\(comp.id)") {
+        let patch = await livePatch() ?? ""
+        let data = try await get("tft-comps-api/comp_details?comp=\(comp.id)&cluster_id=\(comp.cluster)", key: "metatft-\(patch)-comp-\(comp.id)") {
             MetaTFT.parseLayout($0) != nil
         }
         guard let layout = MetaTFT.parseLayout(data) else { throw MetaTFTError.unavailable }
         return layout
     }
 
-    private func get(_ path: String, key: String, accepts: @escaping @Sendable (Data) -> Bool) async throws -> Data {
-        if let hit = memory[key], Date().timeIntervalSince(hit.date) < Self.maxAge { return hit.data }
-        if let kept = DiskCache.read(key: key, maxAge: Self.maxAge), accepts(kept) { return kept }
+    private func get(_ path: String, key: String, maxAge: TimeInterval = maxAge, accepts: @escaping @Sendable (Data) -> Bool) async throws -> Data {
+        if let hit = memory[key], Date().timeIntervalSince(hit.date) < maxAge { return hit.data }
+        if let kept = DiskCache.read(key: key, maxAge: maxAge), accepts(kept) { return kept }
         if let running = inFlight[key] { return try await running.value }
         let paused = pausedUntil.map { $0 > Date() } ?? false
         let task = Task { () throws -> Data in

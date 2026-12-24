@@ -15,6 +15,11 @@ final class TFTStore {
     private(set) var statics = TFTStatic()
     /// Games behind OP.GG's statistics.
     private(set) var sampleGames: Int?
+    /// The TFT patch the comps are from ("19.2b").
+    private(set) var patch: String?
+    /// The patch of the comps and the one MetaTFT says is live. When either changes, a new patch is out, and
+    /// everything that was opened before is asked for again.
+    private(set) var edition = ""
     /// The item builds of the units that have been opened, by unit key.
     private(set) var unitBuilds: [String: MetaLoad<TFTUnitBuilds>] = [:]
     /// The units that hold the items that have been opened, by item id.
@@ -27,35 +32,54 @@ final class TFTStore {
 
     @ObservationIgnored private var loadedAt: Date?
     @ObservationIgnored private var failedAt: Date?
+    /// When OP.GG was last asked for a patch it didn't have yet.
+    @ObservationIgnored private var askedForPatchAt: Date?
     @ObservationIgnored private var detailLoadedAt: [String: Date] = [:]
     @ObservationIgnored private var detailTasks: [String: Task<Void, Never>] = [:]
     private static let maxAge: TimeInterval = 6 * 3600
     static let retryAfter: TimeInterval = 120
+    /// How often an open screen looks for a new patch.
+    let patchCheck: TimeInterval
+    @ObservationIgnored private let opgg: OPGGClient
+    @ObservationIgnored private let metaTFT: MetaTFTClient
+
+    init(opgg: OPGGClient = .shared, metaTFT: MetaTFTClient = .shared, patchCheck: TimeInterval = 600) {
+        self.opgg = opgg
+        self.metaTFT = metaTFT
+        self.patchCheck = patchCheck
+    }
 
     /// The comps, the recipes and every name and icon are here. Until then the screen keeps trying.
     var isComplete: Bool { decks?.value != nil && recipes?.value != nil && statics.isComplete }
 
-    /// Loads what is missing, and refreshes everything when it is six hours old. After a load that left something
+    /// Loads what is missing, and refreshes everything when it is six hours old or a new patch is out. After a load that left something
     /// out, the next one waits two minutes unless it is forced (the Try Again button).
     func ensure(force: Bool = false) async {
         guard !isLoading else { return }
-        let fresh: Bool = loadedAt.map { Date().timeIntervalSince($0) < Self.maxAge } ?? false
-        if !force {
-            if fresh, isComplete { return }
-            if let failedAt, Date().timeIntervalSince(failedAt) < Self.retryAfter { return }
-        }
         isLoading = true
         defer { isLoading = false }
         if decks?.value == nil { decks = .loading }
         if recipes?.value == nil { recipes = .loading }
+        let live = await metaTFT.livePatch()
+        // OP.GG can be a while behind on patch day: it is asked for the new patch every ten minutes, not all the time.
+        let asked: Bool = askedForPatchAt.map { Date().timeIntervalSince($0) < patchCheck } ?? false
+        let isBehind: Bool = live != nil && patch != nil && live != patch && !asked
+        let fresh: Bool = !isBehind && (loadedAt.map { Date().timeIntervalSince($0) < Self.maxAge } ?? false)
+        if !force {
+            if fresh, isComplete {
+                startEdition(live: live)
+                return
+            }
+            if let failedAt, Date().timeIntervalSince(failedAt) < Self.retryAfter { return }
+        }
         var cancelled = false
 
-        // The patch number comes with the League data.
+        // Riot's files go by League's patch number, which comes with the League data.
         await DataDragon.shared.load()
-        let patch = DataDragon.shared.version
-        if statics.patch != patch || !statics.isComplete {
-            let loaded = await Self.loadStatics(patch: patch)
-            if statics.patch == patch {
+        let league = DataDragon.shared.version
+        if statics.patch != league || !statics.isComplete {
+            let loaded = await Self.loadStatics(patch: league)
+            if statics.patch == league {
                 // Keep what was here and take what was missing (one of the three files can fail on its own).
                 statics = statics.filled(from: loaded)
             } else if !loaded.isEmpty {
@@ -65,10 +89,15 @@ final class TFTStore {
 
         if !fresh || decks?.value == nil {
             do {
-                let data = try await OPGGClient.shared.call(tool: "tft_list_meta_decks", arguments: [:], accepts: OPGGPayload.hasDecks)
-                let parsed = try Self.parseDecks(data)
+                var parsed = try Self.parseDecks(try await askForDecks(.standard))
+                if let live, let old = parsed.patch, old != live, !asked {
+                    // A kept answer from before the patch: OP.GG may have the new one by now.
+                    askedForPatchAt = Date()
+                    if let newer = try? Self.parseDecks(try await askForDecks(.upTo(min(60, patchCheck)))) { parsed = newer }
+                }
                 decks = .loaded(parsed.decks)
                 sampleGames = parsed.games
+                patch = parsed.patch
                 loadedAt = Date()
             } catch is CancellationError {
                 cancelled = true
@@ -79,10 +108,12 @@ final class TFTStore {
             }
         }
 
+        startEdition(live: live)
+
         if !fresh || recipes?.value == nil {
             do {
-                let data = try await OPGGClient.shared.call(tool: "tft_list_item_combinations", arguments: ["lang": "en_US"],
-                                                            accepts: OPGGPayload.hasRecipes)
+                let data = try await opgg.call(tool: "tft_list_item_combinations", arguments: ["lang": "en_US"],
+                                                            edition: patch ?? "", accepts: OPGGPayload.hasRecipes)
                 recipes = .loaded(try Self.parseRecipes(data))
             } catch is CancellationError {
                 cancelled = true
@@ -95,12 +126,29 @@ final class TFTStore {
         if !cancelled { failedAt = isComplete ? nil : Date() }
     }
 
+    private func askForDecks(_ cache: OPGGCachePolicy) async throws -> Data {
+        try await opgg.call(tool: "tft_list_meta_decks", arguments: [:], cache: cache, accepts: OPGGPayload.hasDecks)
+    }
+
+    /// Forgets the builds, holders and boards of the patch before. The open page asks for its own again (`edition`).
+    private func startEdition(live: String?) {
+        let current = "\(patch ?? "")/\(live ?? "")"
+        guard current != edition else { return }
+        edition = current
+        unitBuilds = [:]
+        itemHolders = [:]
+        layouts = [:]
+        detailLoadedAt = [:]
+    }
+
     // MARK: - A unit's builds, an item's holders
 
     /// The item builds of one unit, asked for when its page opens. Kept for six hours; a failed load is tried again
     /// the next time it is asked for.
     func ensureBuilds(unit: String) async {
-        let key = "unit:" + unit
+        let edition = edition
+        let patch = patch ?? ""
+        let key = "unit:\(edition):\(unit)"
         if unitBuilds[unit]?.value != nil, isFresh(key) { return }
         if let running = detailTasks[key] {
             await running.value
@@ -108,19 +156,21 @@ final class TFTStore {
         }
         if unitBuilds[unit]?.value == nil { unitBuilds[unit] = .loading }
         // Its own task, so leaving the page doesn't cut the request short for the next visit.
-        let task = Task { [weak self] in
+        let task = Task { [weak self, opgg] in
             let result: MetaLoad<TFTUnitBuilds>
             do {
-                let data = try await OPGGClient.shared.call(tool: "tft_get_champion_item_build", arguments: ["champion_id": .string(unit)])
+                let data = try await opgg.call(tool: "tft_get_champion_item_build", arguments: ["champion_id": .string(unit)], edition: patch)
                 result = .loaded(try TFTStore.parseUnitBuilds(data))
             } catch {
                 result = .failed(error.localizedDescription)
             }
             guard let self else { return }
+            self.detailTasks[key] = nil
+            // A new patch came out meanwhile: this answer is the last one's.
+            guard self.edition == edition else { return }
             // Builds that loaded earlier stay up when a refresh fails.
             if result.value != nil || self.unitBuilds[unit]?.value == nil { self.unitBuilds[unit] = result }
             if result.value != nil { self.detailLoadedAt[key] = Date() }
-            self.detailTasks[key] = nil
         }
         detailTasks[key] = task
         await task.value
@@ -128,25 +178,29 @@ final class TFTStore {
 
     /// The units that hold one item, asked for when its page opens.
     func ensureHolders(item: String) async {
-        let key = "item:" + item
+        let edition = edition
+        let patch = patch ?? ""
+        let key = "item:\(edition):\(item)"
         if itemHolders[item]?.value != nil, isFresh(key) { return }
         if let running = detailTasks[key] {
             await running.value
             return
         }
         if itemHolders[item]?.value == nil { itemHolders[item] = .loading }
-        let task = Task { [weak self] in
+        let task = Task { [weak self, opgg] in
             let result: MetaLoad<[TFTItemHolder]>
             do {
-                let data = try await OPGGClient.shared.call(tool: "tft_list_champions_for_item", arguments: ["item_id": .string(item)])
+                let data = try await opgg.call(tool: "tft_list_champions_for_item", arguments: ["item_id": .string(item)], edition: patch)
                 result = .loaded(try TFTStore.parseHolders(data))
             } catch {
                 result = .failed(error.localizedDescription)
             }
             guard let self else { return }
+            self.detailTasks[key] = nil
+            // A new patch came out meanwhile: this answer is the last one's.
+            guard self.edition == edition else { return }
             if result.value != nil || self.itemHolders[item]?.value == nil { self.itemHolders[item] = result }
             if result.value != nil { self.detailLoadedAt[key] = Date() }
-            self.detailTasks[key] = nil
         }
         detailTasks[key] = task
         await task.value
@@ -157,18 +211,19 @@ final class TFTStore {
     func ensureLayout(_ deck: TFTDeck) async {
         // OP.GG's own, if it brings them back.
         if deck.final.hasPositions, !deck.earlier.isEmpty { return }
-        let key = "layout:" + deck.id
+        let edition = edition
+        let key = "layout:\(edition):\(deck.id)"
         if layouts[deck.id]?.value != nil, isFresh(key) { return }
         if let running = detailTasks[key] {
             await running.value
             return
         }
         if layouts[deck.id]?.value == nil { layouts[deck.id] = .loading }
-        let task = Task { [weak self] in
+        let task = Task { [weak self, metaTFT] in
             let result: MetaLoad<TFTLayout?>
             do {
-                if let comp = MetaTFT.match(deck, in: try await MetaTFTClient.shared.comps()) {
-                    result = .loaded(try await MetaTFTClient.shared.layout(comp))
+                if let comp = MetaTFT.match(deck, in: try await metaTFT.comps()) {
+                    result = .loaded(try await metaTFT.layout(comp))
                 } else {
                     result = .loaded(nil)
                 }
@@ -176,9 +231,11 @@ final class TFTStore {
                 result = .failed(error.localizedDescription)
             }
             guard let self else { return }
+            self.detailTasks[key] = nil
+            // A new patch came out meanwhile: this answer is the last one's.
+            guard self.edition == edition else { return }
             if result.value != nil || self.layouts[deck.id]?.value == nil { self.layouts[deck.id] = result }
             if result.value != nil { self.detailLoadedAt[key] = Date() }
-            self.detailTasks[key] = nil
         }
         detailTasks[key] = task
         await task.value
@@ -191,7 +248,7 @@ final class TFTStore {
     // MARK: - Parsing
 
     /// The comps, best tier first and the better average placement first within a tier.
-    static func parseDecks(_ data: Data) throws -> (decks: [TFTDeck], games: Int?) {
+    static func parseDecks(_ data: Data) throws -> (decks: [TFTDeck], games: Int?, patch: String?) {
         guard let response = try? JSONDecoder().decode(TFTDecksResponse.self, from: data), let list = response.data else {
             throw OPGGClient.OPGGError.badResponse
         }
@@ -201,7 +258,7 @@ final class TFTStore {
             if firstRank != secondRank { return firstRank < secondRank }
             return (first.avgPlacement ?? 9) < (second.avgPlacement ?? 9)
         }
-        return (decks, response.metadata?.gameStatCounts)
+        return (decks, response.metadata?.gameStatCounts, response.metadata?.patch)
     }
 
     /// A unit's builds. An answer with no rows is a unit OP.GG has nothing on, which reads as an empty list.

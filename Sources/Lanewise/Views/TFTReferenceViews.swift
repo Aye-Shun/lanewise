@@ -136,7 +136,7 @@ struct TFTUnitPage: View {
             }
             compsSection
         }
-        .task(id: unit.id) { await store.ensureBuilds(unit: unit.id) }
+        .task(id: unit.id + store.edition) { await store.ensureBuilds(unit: unit.id) }
     }
 
     private func header(_ builds: TFTUnitBuilds?) -> some View {
@@ -266,7 +266,7 @@ struct TFTItemPage: View {
             holdersSection(load)
             compsSection
         }
-        .task(id: id) { await store.ensureHolders(item: id) }
+        .task(id: id + store.edition) { await store.ensureHolders(item: id) }
     }
 
     private var header: some View {

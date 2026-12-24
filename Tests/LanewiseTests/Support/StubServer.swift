@@ -24,6 +24,9 @@ final class StubServer: URLProtocol {
     /// The addresses asked for since `reset`.
     static var requests: [URL] { lock.withLock { _requests } }
 
+    /// What answers now, for a test that changes only part of it.
+    static var current: (URL) -> Reply { lock.withLock { _handler } }
+
     static func answer(_ handler: @escaping (URL) -> Reply) { lock.withLock { _handler = handler } }
 
     /// One reply per request, in order; the last one is repeated.

@@ -59,13 +59,16 @@ actor OPGGClient {
     ///
     /// `accepts` says whether a payload has what the caller reads (`OPGGPayload`). One that doesn't is an error and
     /// isn't kept: it would otherwise be served from disk for six hours, in place of a good answer from before.
-    func call(tool: String, arguments: [String: OPArg], fields: [String] = [], cache: OPGGCachePolicy = .standard,
+    ///
+    /// `edition` keeps answers of different game patches apart: one from the last patch isn't served in the next.
+    func call(tool: String, arguments: [String: OPArg], fields: [String] = [], cache: OPGGCachePolicy = .standard, edition: String = "",
               accepts: @escaping @Sendable (Data) -> Bool = { _ in true }) async throws -> Data {
-        let key = Self.cacheKey(tool: tool, arguments: arguments, fields: fields)
+        let key = Self.cacheKey(tool: edition.isEmpty ? tool : "\(tool)@\(edition)", arguments: arguments, fields: fields)
         let maxAge: TimeInterval
         let usesDisk: Bool
         switch cache {
         case .standard: (maxAge, usesDisk) = (ttl, true)
+        case .upTo(let seconds): (maxAge, usesDisk) = (min(seconds, ttl), true)
         case .memory(let seconds): (maxAge, usesDisk) = (seconds, false)
         }
         if let hit = memory[key], Date().timeIntervalSince(hit.date) < maxAge { return hit.data }
@@ -283,6 +286,8 @@ enum OPArg: Sendable, Hashable, ExpressibleByStringLiteral, ExpressibleByInteger
 enum OPGGCachePolicy: Sendable {
     /// 6 hours in memory and on disk.
     case standard
+    /// In memory and on disk, but an answer older than this many seconds is asked for again.
+    case upTo(TimeInterval)
     /// In memory only, for this many seconds. Player lookups use it so nothing about them reaches the disk.
     case memory(TimeInterval)
 }

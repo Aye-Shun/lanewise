@@ -597,7 +597,7 @@ struct OverlaySettings: View {
 struct PrivacySettings: View {
     private let rows: [(String, String, String)] = [
         ("desktopcomputer", "Player data", "Read from your League client on this Mac, including your friends list, only to spot duo partners in your games. Your client credentials never leave it."),
-        ("hexagon", "TFT comps", "OP.GG's public comps and item recipes, and Riot's names and icons, loaded when you open TFT Comps. Opening a unit or an item there asks OP.GG for its item statistics, which sends that unit's or item's id. Opening a comp asks MetaTFT for its board, which sends the comp's number. The same for everyone: nothing about you is sent, and no TFT game is read."),
+        ("hexagon", "TFT comps", "OP.GG's public comps and item recipes, and Riot's names and icons, loaded when you open TFT Comps. Opening a unit or an item there asks OP.GG for its item statistics, which sends that unit's or item's id. It also asks MetaTFT which patch is live, and for the board of a comp you open, which sends the comp's number. The same for everyone: nothing about you is sent, and no TFT game is read."),
         ("globe", "Builds and opponents", "From OP.GG's public API. Champion names, roles, game mode and your rank tier. For top players' builds, the region you pick in Settings and the Riot IDs of the players on OP.GG's public champion leaderboard (nobody from your games). The Riot ID and region you search, only when you look a player up without League running."),
         ("photo.on.rectangle", "Icons and game data", "From Riot's Data Dragon, plus a few rune icons from CommunityDragon."),
         ("square.and.pencil", "Changes to your client", "Its own \"Lanewise: <champion>\" rune page and item set, and your summoner spells, when you lock in (each has its own switch); the rune page when you click Apply to Client; a top player's build as its own rune page and item set (or just the item set) when you click \"Use these runes and items\"; and accepting a match when auto-accept is on. Your other pages and sets are never touched. No accounts, no tracking."),
@@ -629,6 +629,12 @@ struct PrivacySettings: View {
 
 struct ReleaseNotesView: View {
     private let releases: [(String, [String])] = [
+        ("1.6.3", [
+            "TFT Comps shows boards again, from MetaTFT: open a comp to see the hex players most often put each unit on",
+            "The boards on the way there: the one played most at levels 4, 5, 6 and 7, and how often it wins its rounds",
+            "TFT Comps follows the latest patch: it looks for a new one every ten minutes while it is open, loads everything again when there is one, and shows the patch above the list",
+            "A comp MetaTFT doesn't have says so, instead of showing a board that isn't its own",
+        ]),
         ("1.6.2", [
             "TFT Comps shows comps again. OP.GG changed how it sends them, and Lanewise dropped every one. OP.GG no longer gives unit positions or the boards for earlier levels, so those are missing for now",
             "Ranks and recent games are looked up again for every game, instead of staying as they were when Lanewise first saw a player",

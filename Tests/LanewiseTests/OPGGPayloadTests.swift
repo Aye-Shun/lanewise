@@ -10,8 +10,9 @@ final class OPGGPayloadTests: LanewiseTestCase {
     func testCompsInTheCurrentShape() throws {
         let data = try payload("tft-decks.json")
         XCTAssertTrue(OPGGPayload.hasDecks(data))
-        let (decks, games) = try TFTStore.parseDecks(data)
+        let (decks, games, patch) = try TFTStore.parseDecks(data)
         XCTAssertNil(games)
+        XCTAssertEqual(patch, "19.2b")
         XCTAssertEqual(decks.map(\.name), ["Choreographer Mordekaiser", "Illbeats Draven/Kai'Sa"])
 
         let deck = try XCTUnwrap(decks.first)
@@ -35,7 +36,7 @@ final class OPGGPayloadTests: LanewiseTestCase {
     func testCompsInTheShapeBefore() throws {
         let data = Data(Fixtures.tftDecks.utf8)
         XCTAssertTrue(OPGGPayload.hasDecks(data))
-        let (decks, games) = try TFTStore.parseDecks(data)
+        let (decks, games, _) = try TFTStore.parseDecks(data)
         XCTAssertEqual(decks.map(\.id), ["deck-op", "deck-s"])
         XCTAssertEqual(games, 761_944)
         XCTAssertEqual(decks.last?.earlier.map(\.level), [5])
