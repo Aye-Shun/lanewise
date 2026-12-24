@@ -72,6 +72,12 @@ enum OPGGLookup {
             ],
             cache: .memory(keepFor)
         )
+        return try parseMatches(data, gameName: gameName, tagLine: tagLine, region: region)
+    }
+
+    static func parseMatches(_ data: Data, gameName: String, tagLine: String, region: String) throws -> (games: [HistoryGame], references: [Int: GameRef]) {
+        // A player with no recent games is answered with a bare empty list.
+        if let list = try? JSONSerialization.jsonObject(with: data) as? [Any], list.isEmpty { return ([], [:]) }
         guard let history = try decoder.decode(MatchesResponse.self, from: data).data?.gameHistory else {
             throw OPGGClient.OPGGError.badResponse
         }
@@ -134,6 +140,11 @@ enum OPGGLookup {
         }
         if case OPGGClient.OPGGError.invalidArguments = error {
             return "OP.GG didn't accept that name, tag or region. Check them and try again."
+        }
+        switch error {
+        case OPGGClient.OPGGError.unavailable: return error.localizedDescription + ". Try again in a moment."
+        case OPGGClient.OPGGError.rateLimited: return error.localizedDescription + ". Try again in a minute."
+        default: break
         }
         if error is DecodingError { return OPGGClient.OPGGError.badResponse.localizedDescription + ". Try again in a moment." }
         return error.localizedDescription

@@ -22,6 +22,8 @@ jobs:
         run: swift --version
       - name: Build
         run: swift build
+      - name: Unit tests
+        run: swift test
       - name: Diagnostics and screenshots
         run: scripts/ci-checks.sh build/checks
       - name: Upload screenshots and logs

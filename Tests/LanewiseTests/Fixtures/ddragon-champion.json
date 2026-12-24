@@ -1,0 +1,43 @@
+{
+ "type": "champion",
+ "format": "standAloneComplex",
+ "version": "16.24.1",
+ "data": {
+  "Ahri": {
+   "id": "Ahri",
+   "key": "103",
+   "name": "Ahri",
+   "tags": [
+    "Mage",
+    "Assassin"
+   ]
+  },
+  "LeeSin": {
+   "id": "LeeSin",
+   "key": "64",
+   "name": "Lee Sin",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ]
+  },
+  "MonkeyKing": {
+   "id": "MonkeyKing",
+   "key": "62",
+   "name": "Wukong",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ]
+  },
+  "Yasuo": {
+   "id": "Yasuo",
+   "key": "157",
+   "name": "Yasuo",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ]
+  }
+ }
+}

@@ -75,7 +75,14 @@ final class DataDragon {
     /// Diagnostics only: read the copy kept on disk and never ask the CDN.
     @ObservationIgnored private let offline: Bool
 
+    /// When to ask next whether a new patch is out (`checkForNewPatchIfDue`).
+    @ObservationIgnored private var nextPatchCheck = Date.distantFuture
+    @ObservationIgnored private var isCheckingPatch = false
+
     private static let retryAfter: TimeInterval = 15
+    static let patchCheckInterval: TimeInterval = 12 * 3600
+    /// The wait after a check that failed, or that found a patch whose files aren't all there yet.
+    static let patchRetryInterval: TimeInterval = 15 * 60
 
     init(offline: Bool = false) {
         self.offline = offline
@@ -103,81 +110,126 @@ final class DataDragon {
         Task { await load() }
     }
 
+    /// Asks for the patch number twelve hours after the last answer, and moves to a new patch once all of its files are
+    /// here. Without this an app left running from one login to the next stays on the patch it started with: no names,
+    /// icons or builds for a champion or an item that came out since. The monitor calls it between games.
+    func checkForNewPatchIfDue(now: Date = Date()) {
+        guard isLoaded, !offline, !isCheckingPatch, now >= nextPatchCheck else { return }
+        Task { await checkForNewPatch() }
+    }
+
+    func checkForNewPatch() async {
+        guard isLoaded, !offline, !isCheckingPatch else { return }
+        isCheckingPatch = true
+        defer { isCheckingPatch = false }
+        nextPatchCheck = Date().addingTimeInterval(Self.patchRetryInterval)
+        guard let latest = await Self.latestPatch() else { return }
+        if latest != version {
+            let files = await Self.files(patch: latest, offline: false)
+            guard files.isComplete else { return }
+            apply(files, patch: latest)
+            StaticDataCache.keepOnly(latest)
+        }
+        nextPatchCheck = Date().addingTimeInterval(Self.patchCheckInterval)
+    }
+
     private func loadNow() async {
         lastAttempt = Date()
         // The newest patch, or the one kept on disk when the CDN can't be reached.
-        var latest: String?
-        if !offline { latest = await Self.fetch("\(Self.base)/api/versions.json", as: [String].self)?.first }
-        let patch = latest ?? StaticDataCache.version ?? version
-        if patch != version { version = patch }
-        async let champFile = Self.file("champion.json", patch: patch, offline: offline, as: ChampionFile.self)
-        async let itemFile = Self.file("item.json", patch: patch, offline: offline, as: ItemFile.self)
-        async let runeFile = Self.file("runesReforged.json", patch: patch, offline: offline, as: [RuneTreeFile].self)
-        async let spellFile = Self.file("summoner.json", patch: patch, offline: offline, as: SpellFile.self)
-
-        if let file = await champFile {
-            var byKey: [Int: ChampionInfo] = [:]
-            var byName: [String: Int] = [:]
-            for entry in file.data.values {
-                guard let key = Int(entry.key) else { continue }
-                byKey[key] = ChampionInfo(key: key, id: entry.id, name: entry.name, tags: entry.tags ?? [])
-                byName[Self.normalize(entry.name)] = key
-                byName[Self.normalize(entry.id)] = key
-            }
-            if byKey != champions { champions = byKey }
-            championKeysByNormalizedName = byName
+        let latest = offline ? nil : await Self.latestPatch()
+        let kept = StaticDataCache.version
+        var patch = latest ?? kept ?? version
+        var files = await Self.files(patch: patch, offline: offline)
+        // A patch whose files don't all load (the connection dropped half way, or Riot lists it before they are up):
+        // the last complete one is still on disk, and beats no champions at all.
+        if !files.isComplete, let kept, kept != patch {
+            let older = await Self.files(patch: kept, offline: true)
+            if older.isComplete { (patch, files) = (kept, older) }
         }
-        if let file = await itemFile {
-            var parsed: [Int: ItemInfo] = [:]
-            for (id, item) in file.data {
-                guard let id = Int(id) else { continue }
-                parsed[id] = ItemInfo(
-                    id: id,
-                    name: item.name,
-                    total: item.gold.total,
-                    base: item.gold.base,
-                    from: (item.from ?? []).compactMap(Int.init),
-                    tags: item.tags ?? [],
-                    onSummonersRift: (item.maps?["11"] ?? false) && (item.gold.purchasable ?? true)
-                )
-            }
-            if parsed != items { items = parsed }
-        }
-        if let trees = await runeFile {
-            var parsedRunes: [Int: RuneInfo] = [:]
-            var parsedTrees: [Int: RuneTree] = [:]
-            for tree in trees {
-                parsedTrees[tree.id] = RuneTree(id: tree.id, name: tree.name, icon: tree.icon)
-                for slot in tree.slots {
-                    for rune in slot.runes {
-                        parsedRunes[rune.id] = RuneInfo(
-                            id: rune.id, name: rune.name, icon: rune.icon,
-                            shortDesc: Self.stripTags(rune.shortDesc),
-                            // Riot appends an italic flavor quote (<i>'...'</i>); keep only the mechanics.
-                            longDesc: Self.stripTags(rune.longDesc.replacingOccurrences(
-                                of: "<i>'[^<]*'</i>", with: "", options: .regularExpression))
-                        )
-                    }
-                }
-            }
-            if parsedRunes != runes { runes = parsedRunes }
-            if parsedTrees != runeTrees { runeTrees = parsedTrees }
-        }
-        if let file = await spellFile {
-            var byKey: [Int: SummonerSpellInfo] = [:]
-            var byID: [String: SummonerSpellInfo] = [:]
-            for spell in file.data.values {
-                guard let key = Int(spell.key) else { continue }
-                let info = SummonerSpellInfo(key: key, id: spell.id, name: spell.name, cooldown: spell.cooldown.first ?? 0)
-                byKey[key] = info
-                byID[spell.id] = info
-            }
-            if byKey != spellsByKey { spellsByKey = byKey }
-            spellsByID = byID
-        }
-        isLoaded = !champions.isEmpty && !items.isEmpty && !runes.isEmpty && !spellsByKey.isEmpty
+        apply(files, patch: patch)
+        isLoaded = files.isComplete
         // Everything is in: this patch is the one to start from next time, and the older ones can go.
         if isLoaded, StaticDataCache.version != patch { StaticDataCache.keepOnly(patch) }
+        nextPatchCheck = Date().addingTimeInterval(patch == latest ? Self.patchCheckInterval : Self.patchRetryInterval)
+    }
+
+    /// Takes over what a patch's files hold; a file that didn't load leaves what is here.
+    private func apply(_ files: PatchFiles, patch: String) {
+        if patch != version { version = patch }
+        if !files.champions.isEmpty {
+            if files.champions != champions { champions = files.champions }
+            championKeysByNormalizedName = files.championKeysByName
+        }
+        if !files.items.isEmpty, files.items != items { items = files.items }
+        if !files.runes.isEmpty {
+            if files.runes != runes { runes = files.runes }
+            if files.runeTrees != runeTrees { runeTrees = files.runeTrees }
+        }
+        if !files.spells.isEmpty {
+            if files.spells != spellsByKey { spellsByKey = files.spells }
+            spellsByID = Dictionary(files.spells.values.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    /// The four data files of a patch as the app uses them; one that didn't load is empty.
+    private struct PatchFiles {
+        var champions: [Int: ChampionInfo] = [:]
+        var championKeysByName: [String: Int] = [:]
+        var items: [Int: ItemInfo] = [:]
+        var runes: [Int: RuneInfo] = [:]
+        var runeTrees: [Int: RuneTree] = [:]
+        var spells: [Int: SummonerSpellInfo] = [:]
+
+        var isComplete: Bool { !champions.isEmpty && !items.isEmpty && !runes.isEmpty && !spells.isEmpty }
+    }
+
+    private static func latestPatch() async -> String? {
+        guard let data = await download("\(base)/api/versions.json") else { return nil }
+        return (try? JSONDecoder().decode([String].self, from: data))?.first
+    }
+
+    private static func files(patch: String, offline: Bool) async -> PatchFiles {
+        async let champFile = file("champion.json", patch: patch, offline: offline, as: ChampionFile.self)
+        async let itemFile = file("item.json", patch: patch, offline: offline, as: ItemFile.self)
+        async let runeFile = file("runesReforged.json", patch: patch, offline: offline, as: [Lossy<RuneTreeFile>].self)
+        async let spellFile = file("summoner.json", patch: patch, offline: offline, as: SpellFile.self)
+
+        var result = PatchFiles()
+        for entry in (await champFile)?.data.values.compactMap(\.value) ?? [] {
+            guard let key = Int(entry.key) else { continue }
+            result.champions[key] = ChampionInfo(key: key, id: entry.id, name: entry.name, tags: entry.tags ?? [])
+            result.championKeysByName[normalize(entry.name)] = key
+            result.championKeysByName[normalize(entry.id)] = key
+        }
+        for (id, wrapped) in (await itemFile)?.data ?? [:] {
+            guard let id = Int(id), let item = wrapped.value else { continue }
+            result.items[id] = ItemInfo(
+                id: id,
+                name: item.name,
+                total: item.gold.total,
+                base: item.gold.base,
+                from: (item.from ?? []).compactMap(Int.init),
+                tags: item.tags ?? [],
+                onSummonersRift: (item.maps?["11"] ?? false) && (item.gold.purchasable ?? true)
+            )
+        }
+        for tree in (await runeFile)?.compactMap(\.value) ?? [] {
+            result.runeTrees[tree.id] = RuneTree(id: tree.id, name: tree.name, icon: tree.icon)
+            for rune in tree.slots.flatMap(\.runes).compactMap(\.value) {
+                result.runes[rune.id] = RuneInfo(
+                    id: rune.id, name: rune.name, icon: rune.icon,
+                    shortDesc: stripTags(rune.shortDesc ?? ""),
+                    // Riot appends an italic flavor quote (<i>'...'</i>); keep only the mechanics.
+                    longDesc: stripTags((rune.longDesc ?? "").replacingOccurrences(
+                        of: "<i>'[^<]*'</i>", with: "", options: .regularExpression))
+                )
+            }
+        }
+        for spell in (await spellFile)?.data.values.compactMap(\.value) ?? [] {
+            guard let key = Int(spell.key) else { continue }
+            result.spells[key] = SummonerSpellInfo(key: key, id: spell.id, name: spell.name, cooldown: spell.cooldown.first ?? 0)
+        }
+        return result
     }
 
     // MARK: Champions
@@ -278,11 +330,6 @@ final class DataDragon {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func fetch<T: Decodable>(_ url: String, as type: T.Type) async -> T? {
-        guard let data = await download(url) else { return nil }
-        return try? JSONDecoder().decode(T.self, from: data)
-    }
-
     /// A short timeout: the first poll of the League client waits for this at launch.
     private static func download(_ url: String) async -> Data? {
         guard let url = URL(string: url) else { return nil }
@@ -295,18 +342,22 @@ final class DataDragon {
 
     /// One data file of a patch. A patch's files never change, so the copy kept on disk is read when there is one
     /// (a launch then asks the CDN for the patch number only); otherwise it is downloaded and kept.
-    private static func file<T: Decodable>(_ name: String, patch: String, offline: Bool, as type: T.Type) async -> T? {
-        if let kept = StaticDataCache.read(name, patch: patch), let value = try? JSONDecoder().decode(T.self, from: kept) {
+    private static func file<T: StaticFile>(_ name: String, patch: String, offline: Bool, as type: T.Type) async -> T? {
+        if let kept = StaticDataCache.read(name, patch: patch), let value = try? JSONDecoder().decode(T.self, from: kept),
+           value.hasEntries {
             return value
         }
         guard !offline, let data = await download("\(base)/cdn/\(patch)/data/en_US/\(name)"),
-              let value = try? JSONDecoder().decode(T.self, from: data) else { return nil }
+              let value = try? JSONDecoder().decode(T.self, from: data), value.hasEntries else { return nil }
         StaticDataCache.write(name, data, patch: patch)
         return value
     }
 
-    private struct ChampionFile: Decodable {
-        var data: [String: Entry]
+    // An entry that can't be read is left out; the rest of the file still counts.
+
+    private struct ChampionFile: StaticFile {
+        var data: [String: Lossy<Entry>]
+        var hasEntries: Bool { data.values.contains { $0.value != nil } }
         struct Entry: Decodable {
             var id: String
             var key: String
@@ -315,8 +366,9 @@ final class DataDragon {
         }
     }
 
-    private struct ItemFile: Decodable {
-        var data: [String: Item]
+    private struct ItemFile: StaticFile {
+        var data: [String: Lossy<Item>]
+        var hasEntries: Bool { data.values.contains { $0.value != nil } }
         struct Item: Decodable {
             var name: String
             var gold: Gold
@@ -331,23 +383,24 @@ final class DataDragon {
         }
     }
 
-    private struct RuneTreeFile: Decodable {
+    fileprivate struct RuneTreeFile: Decodable {
         var id: Int
         var name: String
         var icon: String
         var slots: [Slot]
-        struct Slot: Decodable { var runes: [Rune] }
+        struct Slot: Decodable { var runes: [Lossy<Rune>] }
         struct Rune: Decodable {
             var id: Int
             var name: String
             var icon: String
-            var shortDesc: String
-            var longDesc: String
+            var shortDesc: String?
+            var longDesc: String?
         }
     }
 
-    private struct SpellFile: Decodable {
-        var data: [String: Spell]
+    private struct SpellFile: StaticFile {
+        var data: [String: Lossy<Spell>]
+        var hasEntries: Bool { data.values.contains { $0.value != nil } }
         struct Spell: Decodable {
             var id: String
             var key: String
@@ -357,12 +410,21 @@ final class DataDragon {
     }
 }
 
+/// A data file that knows whether anything in it could be read. One without entries isn't used, and isn't kept: a patch's
+/// copy on disk is never asked for again.
+private protocol StaticFile: Decodable {
+    var hasEntries: Bool { get }
+}
+
+extension Array: StaticFile where Element == Lossy<DataDragon.RuneTreeFile> {
+    fileprivate var hasEntries: Bool { contains { $0.value != nil } }
+}
+
 /// Data Dragon's data files as last downloaded, in Lanewise's caches folder: `ddragon/<patch>/<file>`, and a `current`
 /// file that names the patch whose files all loaded. Nothing personal is in them (champions, items, runes, spells).
 enum StaticDataCache {
     private static var directory: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Lanewise/ddragon", isDirectory: true)
+        CacheFolder.root?.appendingPathComponent("ddragon", isDirectory: true)
     }
 
     /// The patch that loaded completely last time.

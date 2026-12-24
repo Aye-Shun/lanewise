@@ -96,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HotKeys.registerDefaults()
         LoginItem.enableByDefaultOnce()
         // Cached OP.GG answers are only good for 6 hours; clear out the ones nobody asked for in a week.
-        Task.detached(priority: .background) { DiskCache.prune(olderThan: 7 * 86400) }
+        Task.detached(priority: .background) { DiskCache.prune(olderThan: DiskCache.keptFor) }
         if AppSettings.shared.notifyMatchFound || AppSettings.shared.notifyPostGame {
             Notifier.requestAuthorization()
         }

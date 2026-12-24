@@ -34,6 +34,8 @@ final class MetaStore {
     private(set) var matchups: [String: MetaLoad<LaneMatchup>] = [:]
     private(set) var augments: [Int: MetaLoad<[AramAugment]>] = [:]
     private var laneMetaRequested: Date?
+    /// The lane meta request that is running, for everyone who needs its answer.
+    @ObservationIgnored private var laneMetaLoad: Task<Void, Never>?
     /// When lane meta last failed to load; it is only tried again after `retryAfter`.
     private var laneMetaFailedAt: Date?
     /// When each entry was loaded; entries older than `maxAge` are fetched again.
@@ -134,7 +136,7 @@ final class MetaStore {
                 ]
                 if let tier { arguments["tier"] = .string(tier) }
                 let data = try await OPGGClient.shared.call(tool: "lol_get_champion_analysis", arguments: arguments,
-                                                            fields: Self.analysisFields)
+                                                            fields: Self.analysisFields, accepts: OPGGPayload.hasAnalysis)
                 guard let payload = try Self.decoder.decode(OPResponse.self, from: data).data else {
                     throw OPGGClient.OPGGError.badResponse
                 }
@@ -168,7 +170,21 @@ final class MetaStore {
         }
     }
 
+    /// Returns once the lane meta is there or has failed. Several parts of Draft ask at the same moment, and what they
+    /// ask next depends on it (an enemy without a known role is read in the role they play most), so a request that is
+    /// already running is waited for.
     func ensureLaneMeta() async {
+        if let running = laneMetaLoad {
+            await running.value
+            return
+        }
+        let load = Task { await loadLaneMeta() }
+        laneMetaLoad = load
+        await load.value
+        laneMetaLoad = nil
+    }
+
+    private func loadLaneMeta() async {
         // The rows are matched to champions by name: without the static data they would all be dropped, and the empty
         // result kept for six hours.
         guard !DataDragon.shared.champions.isEmpty else { return }
@@ -176,7 +192,8 @@ final class MetaStore {
         if let failed = laneMetaFailedAt, Date().timeIntervalSince(failed) < Self.retryAfter { return }
         laneMetaRequested = Date()
         guard let data = try? await OPGGClient.shared.call(
-            tool: "lol_list_lane_meta_champions", arguments: ["position": "all"], fields: Self.laneMetaFields
+            tool: "lol_list_lane_meta_champions", arguments: ["position": "all"], fields: Self.laneMetaFields,
+            accepts: OPGGPayload.hasLaneMeta
         ), let parsed = Self.parseLaneMeta(data) else {
             laneMetaRequested = nil
             laneMetaFailedAt = Date()
@@ -230,7 +247,8 @@ final class MetaStore {
             let data = try await OPGGClient.shared.call(
                 tool: "lol_get_lane_matchup_guide",
                 arguments: ["position": .string(position.rawValue), "my_champion": .string(mine.opggName),
-                            "opponent_champion": .string(theirs.opggName)]
+                            "opponent_champion": .string(theirs.opggName)],
+                accepts: OPGGPayload.hasMatchup
             )
             guard let matchup = Self.parseMatchup(data, my: my, opponent: opponent, position: position) else {
                 throw OPGGClient.OPGGError.badResponse
@@ -259,7 +277,8 @@ final class MetaStore {
         augments[champion] = .loading
         do {
             let data = try await OPGGClient.shared.call(
-                tool: "lol_list_aram_augments", arguments: ["champion_id": .int(champion)], fields: Self.augmentFields
+                tool: "lol_list_aram_augments", arguments: ["champion_id": .int(champion)], fields: Self.augmentFields,
+                accepts: OPGGPayload.hasAugments
             )
             augments[champion] = .loaded(try Self.parseAugments(data))
             loadedAt[key] = Date()

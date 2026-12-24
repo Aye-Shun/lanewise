@@ -1,0 +1,5 @@
+class LolListAramAugments: data
+class Data: augments
+class Augment: id,name,desc,tier,performance,popular
+
+LolListAramAugments(Data([Augment(3071,"Brass Blast","Replace a Summoner Spell with <spellName>Brass Blast</spellName>.<br><br><spellName>Brass Blast</spellName>: Charge up a large trumpet, <status>Knocking Back</status> and dealing <magicDamage>magic damage</magicDamage> to enemies.",3,82.78,0.21),Augment(1154,"Urf's Champion","<font color='#F0C200'>QUEST:</font> Score ? takedowns.<br><br>REWARD: Golden Spatula",3,83.46,0.21),Augment(2016,"Juiced","<OnHit> On-Hit</OnHit> deal <magicDamage>? magic damage</magicDamage>, this damage can <crit>Critically Strike</crit>.",3,79.42,0.2),Augment(2080,"Snowblast","Recasting <spellName>Snowball</spellName> deals increased damage, <status>Knocks Up</status> the target, and <status>Knocks Back</status> nearby enemies.",5,0,0)]))

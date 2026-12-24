@@ -1,0 +1,9 @@
+class LolListSummonerMatches: data
+class Data: game_history
+class GameHistory: id,created_at,game_map,game_type,game_length_second,participants
+class Participant: summoner,champion_id,team_key,position,items,rune,spells,stats
+class Summoner: puuid,game_name,tagline
+class Rune: primary_page_id,primary_rune_id,secondary_page_id
+class Stats: champion_level,total_damage_dealt_to_champions,kill,death,assist,minion_kill,neutral_minion_kill,gold_earned,result
+
+LolListSummonerMatches(Data([GameHistory("sample-game-1","2026-12-20T18:00:00+09:00","SUMMONERS_RIFT","SOLORANKED",1500,[Participant(Summoner("sample-puuid","Sample Player","TEST"),103,"BLUE","MID",[2421,3171,2503,1082,3100],Rune(8100,8112,8200),[14,4],Stats(15,20000,6,4,3,180,4,10000,"WIN"))]),GameHistory("sample-game-2","2026-12-20T19:00:00+09:00","SUMMONERS_RIFT","FLEXRANKED",1800,[Participant(Summoner("sample-puuid","Sample Player","TEST"),103,"BLUE","MID",[1058,2420],Rune(8100,8112,8400),[12,4],Stats(16,22000,3,5,10,230,0,10400,"LOSE"))]),GameHistory("sample-game-3","2026-12-20T17:00:00+09:00","SUMMONERS_RIFT","SOLORANKED",95,[Participant(Summoner("sample-puuid","Sample Player","TEST"),103,"BLUE","MID",[1056],Rune(8100,8112,8400),[12,4],Stats(1,0,0,0,0,0,0,500,"UNKNOWN"))])]))

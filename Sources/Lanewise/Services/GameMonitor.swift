@@ -135,6 +135,11 @@ final class GameMonitor {
     @ObservationIgnored private var readyCheckAccepted = false
     @ObservationIgnored private var lastSessionFetch = Date.distantPast
 
+    /// `profiles` is for the tests; the app starts without any.
+    init(profiles: [String: ProfileLoad] = [:]) {
+        self.profiles = profiles
+    }
+
     // MARK: - Derived state
 
     var screen: MainScreen {
@@ -434,10 +439,14 @@ final class GameMonitor {
         // Riot's static data is loaded at launch; when that came back incomplete (no network yet right after login)
         // it is tried again here, in the background.
         DataDragon.shared.retryIfNeeded()
+        // Between games it is also asked, twice a day, whether a new patch is out: Lanewise can run for weeks.
+        if !phase.isInGame, phase != .champSelect { DataDragon.shared.checkForNewPatchIfDue() }
         if client == nil, !(await connect()) { return }
         guard let client else { return }
 
         guard let raw = try? await client.get("/lol-gameflow/v1/gameflow-phase", as: String.self, timeout: 4) else {
+            // (A preview that started meanwhile cancelled this poll; it isn't the client's failure.)
+            if Task.isCancelled { return }
             // One slow or failed request (the client is busy during games) shouldn't tear the
             // overlay down; only treat the client as gone after several in a row.
             phaseFailures += 1
@@ -448,6 +457,7 @@ final class GameMonitor {
             }
             return
         }
+        if Task.isCancelled { return }
         phaseFailures = 0
         setPhase(GamePhase(raw: raw))
         // Back after a dropped connection, and the game it was in is over: its line leaves the clipboard now.
@@ -484,6 +494,8 @@ final class GameMonitor {
         let installedInApplications = FileManager.default.fileExists(atPath: LCUCredentialsLocator.defaultInstallPath)
         let scan = !installedInApplications && connectAttempts % 5 == 1
         let credentials = await Task.detached(priority: .utility) { LCUCredentialsLocator.locate(scanProcesses: scan) }.value
+        // A preview may have started meanwhile, and it isn't "Waiting for League client".
+        if Task.isCancelled { return false }
         guard let credentials else {
             status = .searching
             return false
@@ -491,7 +503,7 @@ final class GameMonitor {
         let candidate = LCUClient(credentials: credentials)
         // Fails until the user has logged in; we simply retry on the next tick.
         guard let summoner = await candidate.fetch("/lol-summoner/v1/current-summoner", as: LCUSummoner.self),
-              summoner.puuid != nil else { return false }
+              summoner.puuid != nil, !Task.isCancelled else { return false }
         client = candidate
         me = summoner
         status = .connected
@@ -504,10 +516,20 @@ final class GameMonitor {
         phaseFailures = 0
         status = .searching
         live = nil
+        profiles = Self.finishedProfiles(profiles)
         setPhase(.idle)
     }
 
-    private func setPhase(_ newPhase: GamePhase) {
+    /// What is kept of the players when the connection drops. A load that was still running ends with it, so its row
+    /// has to go: left as "loading" (or without the match history it was waiting for) it would never be asked for again.
+    static func finishedProfiles(_ profiles: [String: ProfileLoad]) -> [String: ProfileLoad] {
+        profiles.filter { _, load in
+            if case .loaded(let profile) = load { return profile.historyLoaded }
+            return false
+        }
+    }
+
+    func setPhase(_ newPhase: GamePhase) {
         guard newPhase != phase else { return }
         let oldPhase = phase
         // A new game: fetch its session right away instead of trusting last game's teams.
@@ -551,6 +573,9 @@ final class GameMonitor {
             localLockedIn = false
             chosenRole = nil
             if status != .demo {
+                // Players are looked up again for each game. Kept from the last one, you and anyone you play with twice
+                // would show the rank, recent games and streak they had when Lanewise first saw them.
+                profiles = [:]
                 queueId = nil
                 mapId = nil
                 if let client, let me {

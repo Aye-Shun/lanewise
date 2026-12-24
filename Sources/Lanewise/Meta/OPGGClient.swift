@@ -14,6 +14,10 @@ actor OPGGClient {
         case notFound(String)
         /// Any other -32600: the arguments were rejected (e.g. OP.GG currently refuses every URF position).
         case invalidArguments(String)
+        /// An HTTP error instead of an answer (a gateway or an outage page), with its status.
+        case unavailable(Int)
+        /// HTTP 429: OP.GG wants fewer requests, and isn't asked again before this date.
+        case rateLimited(until: Date)
 
         var errorDescription: String? {
             switch self {
@@ -23,6 +27,8 @@ actor OPGGClient {
             // {"position":["The selected position is invalid."]}), so people see a sentence instead.
             case .notFound: "OP.GG couldn't find that"
             case .invalidArguments: "OP.GG has no data for this right now"
+            case .unavailable(let status): "OP.GG isn't answering right now (error \(status))"
+            case .rateLimited: "OP.GG is limiting requests right now"
             }
         }
     }
@@ -34,6 +40,8 @@ actor OPGGClient {
     private var memory: [String: (date: Date, maxAge: TimeInterval, data: Data)] = [:]
     private var inFlight: [String: Task<Answer, Error>] = [:]
     private var requestID = 0
+    /// OP.GG answered "too many requests": nothing is asked before this date.
+    private var pausedUntil: Date?
 
     /// A tool's payload, and whether OP.GG just sent it (`fresh`) or it is one kept from before an outage.
     private struct Answer: Sendable {
@@ -48,7 +56,11 @@ actor OPGGClient {
 
     /// Calls a tool and returns its payload as JSON data. OP.GG answers some tools in a compact
     /// "class notation" instead of JSON; that's converted so callers can always use Codable.
-    func call(tool: String, arguments: [String: OPArg], fields: [String] = [], cache: OPGGCachePolicy = .standard) async throws -> Data {
+    ///
+    /// `accepts` says whether a payload has what the caller reads (`OPGGPayload`). One that doesn't is an error and
+    /// isn't kept: it would otherwise be served from disk for six hours, in place of a good answer from before.
+    func call(tool: String, arguments: [String: OPArg], fields: [String] = [], cache: OPGGCachePolicy = .standard,
+              accepts: @escaping @Sendable (Data) -> Bool = { _ in true }) async throws -> Data {
         let key = Self.cacheKey(tool: tool, arguments: arguments, fields: fields)
         let maxAge: TimeInterval
         let usesDisk: Bool
@@ -57,7 +69,7 @@ actor OPGGClient {
         case .memory(let seconds): (maxAge, usesDisk) = (seconds, false)
         }
         if let hit = memory[key], Date().timeIntervalSince(hit.date) < maxAge { return hit.data }
-        if usesDisk, let disk = DiskCache.read(key: key, maxAge: maxAge) {
+        if usesDisk, let disk = DiskCache.read(key: key, maxAge: maxAge), accepts(disk) {
             remember(key, disk, maxAge: maxAge)
             return disk
         }
@@ -68,12 +80,15 @@ actor OPGGClient {
         let endpoint = endpoint
         let task = Task { () throws -> Answer in
             do {
+                if let until = self.pausedUntil, until > Date() { throw OPGGError.rateLimited(until: until) }
                 let data = try await Self.performWithRetry(endpoint: endpoint, id: id, tool: tool, arguments: arguments, fields: fields)
+                guard accepts(data) else { throw OPGGError.badResponse }
                 return Answer(data: data, fresh: true)
             } catch {
+                if case OPGGError.rateLimited(let until) = error { self.pausedUntil = until }
                 // OP.GG couldn't be reached or didn't answer properly: the answer kept from last time (up to a week
                 // old; builds change with patches, not hours) beats none. It isn't kept again as if it were new.
-                if usesDisk, Self.isOutage(error), let kept = DiskCache.read(key: key, maxAge: .infinity) {
+                if usesDisk, Self.isOutage(error), let kept = DiskCache.read(key: key, maxAge: DiskCache.keptFor), accepts(kept) {
                     return Answer(data: kept, fresh: false)
                 }
                 throw error
@@ -90,8 +105,8 @@ actor OPGGClient {
         return answer.data
     }
 
-    /// The request got no proper answer (no connection, a timeout, a server error), as opposed to one OP.GG
-    /// understood and turned down (an unknown player, arguments it rejects), which is an answer of its own.
+    /// The request got no proper answer (no connection, a timeout, a server error, one that can't be read), as opposed
+    /// to one OP.GG understood and turned down (an unknown player, arguments it rejects), which is an answer of its own.
     private static func isOutage(_ error: Error) -> Bool {
         switch error {
         case OPGGError.notFound, OPGGError.invalidArguments: false
@@ -106,12 +121,21 @@ actor OPGGClient {
         .secureConnectionFailed,
     ]
 
+    /// Gateway errors that are usually gone a moment later.
+    private static let retriedStatuses: Set<Int> = [500, 502, 503, 504]
+
+    private static func isWorthRetrying(_ error: Error) -> Bool {
+        if let error = error as? URLError { return retried.contains(error.code) }
+        if case OPGGError.unavailable(let status) = error { return retriedStatuses.contains(status) }
+        return false
+    }
+
     /// One more try when the request didn't get through: lock-in imports the loadout once per champion, so a dropped
     /// connection at that moment would otherwise cost the runes.
     private static func performWithRetry(endpoint: URL, id: Int, tool: String, arguments: [String: OPArg], fields: [String]) async throws -> Data {
         do {
             return try await perform(endpoint: endpoint, id: id, tool: tool, arguments: arguments, fields: fields)
-        } catch let error as URLError where retried.contains(error.code) {
+        } catch where isWorthRetrying(error) {
             try await Task.sleep(for: .seconds(1))
             return try await perform(endpoint: endpoint, id: id, tool: tool, arguments: arguments, fields: fields)
         }
@@ -137,14 +161,19 @@ actor OPGGClient {
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        var (data, _) = try await URLSession.shared.data(for: request)
-        // Streamable-HTTP servers may answer as server-sent events; take the `data:` line.
-        if let text = String(data: data, encoding: .utf8), text.hasPrefix("event:") || text.hasPrefix("data:") {
-            let line = text.split(separator: "\n").first { $0.hasPrefix("data:") }
-            data = Data((line?.dropFirst(5) ?? "").utf8)
-        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = response as? HTTPURLResponse
+        return try payload(from: data, status: http?.statusCode ?? 200, retryAfter: http?.value(forHTTPHeaderField: "Retry-After"))
+    }
 
-        let envelope = try JSONDecoder().decode(Envelope.self, from: data)
+    /// The tool's payload out of an HTTP answer. A JSON-RPC error counts whatever the status it came with; without one,
+    /// a status that isn't a success says OP.GG is unavailable, instead of complaining about the JSON in an error page.
+    static func payload(from data: Data, status: Int, retryAfter: String? = nil, now: Date = Date()) throws -> Data {
+        if status == 429 { throw OPGGError.rateLimited(until: now.addingTimeInterval(pause(retryAfter))) }
+        let body = eventStreamAnswer(data) ?? data
+        guard let envelope = try? JSONDecoder().decode(Envelope.self, from: body), envelope.isAnswer else {
+            throw (200..<300).contains(status) ? OPGGError.badResponse : OPGGError.unavailable(status)
+        }
         if let error = envelope.error {
             // -32600 is how OP.GG reports rejected arguments and unknown players.
             guard error.code == -32600 else { throw OPGGError.server(error.message) }
@@ -156,16 +185,49 @@ actor OPGGClient {
         return try payload(text: text)
     }
 
-    /// A tool's text payload as JSON data: plain JSON is passed through, class notation is converted.
+    /// Seconds to leave OP.GG alone after a 429: its Retry-After when that is a number of seconds, up to ten minutes,
+    /// else one minute.
+    static func pause(_ retryAfter: String?) -> TimeInterval {
+        guard let seconds = retryAfter.flatMap({ Double($0.trimmingCharacters(in: .whitespaces)) }), seconds > 0 else { return 60 }
+        return min(seconds, 600)
+    }
+
+    /// The JSON-RPC answer in a server-sent event stream, which is how a streamable HTTP server may send it; nil when
+    /// `data` isn't one. Lines end in LF, CRLF or CR, an event's `data:` lines belong together, and notifications can
+    /// come before the answer.
+    static func eventStreamAnswer(_ data: Data) -> Data? {
+        guard let text = String(data: data, encoding: .utf8),
+              ["event:", "data:", "id:", "retry:", ":"].contains(where: { text.hasPrefix($0) }) else { return nil }
+        var events: [Data] = []
+        var lines: [String] = []
+        // (Swift reads CRLF as one character, so splitting on "\n" alone never splits such a stream.)
+        let all = text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
+        for line in all + [""] {
+            if line.hasPrefix("data:") {
+                lines.append(String(line.dropFirst(5)))
+            } else if line.isEmpty, !lines.isEmpty {
+                events.append(Data(lines.joined(separator: "\n").utf8))
+                lines = []
+            }
+        }
+        let answer = events.last { (try? JSONDecoder().decode(Envelope.self, from: $0))?.isAnswer == true }
+        return answer ?? events.last ?? Data()
+    }
+
+    /// A tool's text payload as JSON data: plain JSON is passed through, class notation is converted. Text that is
+    /// neither (a sentence, an answer cut short) is a bad response.
     static func payload(text: String) throws -> Data {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") {
-            return Data(trimmed.utf8)
+            let data = Data(trimmed.utf8)
+            guard (try? JSONSerialization.jsonObject(with: data)) != nil else { throw OPGGError.badResponse }
+            return data
         }
-        let object = try ClassNotationParser.parse(trimmed)
         // A sentence, a bare number or an out-of-range one isn't a payload, and JSONSerialization raises an exception
         // for those (which ends the app) instead of throwing.
-        guard JSONSerialization.isValidJSONObject(object) else { throw OPGGError.badResponse }
+        guard let object = try? ClassNotationParser.parse(trimmed), JSONSerialization.isValidJSONObject(object) else {
+            throw OPGGError.badResponse
+        }
         return try JSONSerialization.data(withJSONObject: object)
     }
 
@@ -178,6 +240,7 @@ actor OPGGClient {
     private struct Envelope: Decodable {
         var result: Result?
         var error: RPCError?
+        var isAnswer: Bool { result != nil || error != nil }
         struct Result: Decodable {
             var content: [Content]?
             var isError: Bool?
@@ -224,10 +287,18 @@ enum OPGGCachePolicy: Sendable {
     case memory(TimeInterval)
 }
 
+/// Where Lanewise keeps what it downloads: its folder in the caches folder. The tests use a folder of their own.
+enum CacheFolder {
+    static var root: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("Lanewise", isDirectory: true)
+}
+
 enum DiskCache {
+    /// The oldest answer that still stands in for one OP.GG can't give.
+    static let keptFor: TimeInterval = 7 * 86400
+
     private static var directory: URL? {
-        guard let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
-        let dir = base.appendingPathComponent("Lanewise/opgg", isDirectory: true)
+        guard let dir = CacheFolder.root?.appendingPathComponent("opgg", isDirectory: true) else { return nil }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }

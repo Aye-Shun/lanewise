@@ -1,0 +1,8 @@
+class LolGetSummonerProfile: data
+class Data: summoner
+class Summoner: puuid,game_name,tagline,profile_image_url,level,player,league_stats
+class Player: nickname
+class LeagueStat: game_type,tier_info,win,lose
+class TierInfo: tier,division,lp
+
+LolGetSummonerProfile(Data(Summoner("sample-puuid","Sample Player","TEST","https://opgg-static.akamaized.net/meta/images/profile_icons/profileIcon6.jpg",321,null,[LeagueStat("SOLORANKED",TierInfo("GOLD",2,40),30,20),LeagueStat("FLEXRANKED",TierInfo(null,null,null),null,null),LeagueStat("ARENA",TierInfo(null,null,null),null,null)])))

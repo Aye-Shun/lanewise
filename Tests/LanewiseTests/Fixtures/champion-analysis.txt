@@ -1,0 +1,16 @@
+class LolGetChampionAnalysis: data,_field_diagnostics
+class Data: summary,damage_type,strong_counters,weak_counters,synergies,core_items,boots,starter_items,last_items,fourth_items,fifth_items,sixth_items,summoner_spells,runes,skills,skill_masteries
+class Summary: average_stats,positions
+class AverageStats: play,win_rate,pick_rate,ban_rate,kda,tier,rank
+class Position: counters
+class Counter: champion_id,champion_name,play,win
+class StrongCounter: champion_id,champion_name,play,my_win_rate,counter_win_rate
+class Synergies: top,jungle,adc,support
+class Top: champion_id,synergy_champion_id,synergy_champion_name,score_rank,play,win_rate
+class CoreItems: ids,play,win,pick_rate
+class Runes: id,primary_page_id,primary_rune_ids,secondary_page_id,secondary_rune_ids,stat_mod_ids,play,win,pick_rate
+class Skills: order,pick_rate
+class SkillMasteries: ids,pick_rate
+class FieldDiagnostics: unmatched_fields,hint
+
+LolGetChampionAnalysis(Data(Summary(AverageStats(305231,0.51,0.11,0.04,2.56,1,3),[Position([Counter(893,"Aurora",1873,892),Counter(711,"Vex",1379,666),Counter(55,"Katarina",3269,1580)])]),"AP",[StrongCounter(92,"Riven",359,0.58,0.42),StrongCounter(81,"Ezreal",3004,0.56,0.44),StrongCounter(69,"Cassiopeia",673,0.55,0.45)],[StrongCounter(55,"Katarina",3269,0.48,0.52),StrongCounter(893,"Aurora",1873,0.48,0.52),StrongCounter(800,"Mel",1723,0.48,0.52)],Synergies([Top(103,2,"Olaf",10,110,0.61),Top(103,58,"Renekton",8,113,0.58),Top(103,24,"Jax",3,158,0.56)],[Top(103,64,"Lee Sin",1,502,0.57),Top(103,62,"Wukong",9,112,0.54),Top(103,950,"Naafiri",6,128,0.52)],[Top(103,498,"Xayah",9,171,0.54),Top(103,523,"Aphelios",8,174,0.54),Top(103,42,"Corki",7,179,0.53)],[Top(103,555,"Pyke",10,111,0.61),Top(103,432,"Bard",9,128,0.58),Top(103,89,"Leona",8,132,0.55)]),CoreItems([3118,4645,3157],7378,3851,0.12),CoreItems([3020],65114,33738,0.58),CoreItems([1056,2003,2003],2051,1012,0.98),[CoreItems([3118],13163,6765,0.66),CoreItems([4645],9036,4724,0.45),CoreItems([3100],7125,3935,0.36)],[CoreItems([3089],18020,10428,0.32),CoreItems([3157],13618,8130,0.25),CoreItems([3041],4558,3668,0.08)],[CoreItems([3089],3095,1947,0.22),CoreItems([3135],2264,1266,0.16),CoreItems([3157],2179,1289,0.15)],[CoreItems([4629],45,25,0.16),CoreItems([3135],43,25,0.16),CoreItems([4646],31,20,0.11)],CoreItems([4,14],2038,1057,0.67),Runes(8112,8100,[8112,8139,8140,8106],8200,[8210,8226],[5005,5008,5001],64371,32652,0.49),Skills(["W","Q","E","Q","Q","R","Q","W","Q","W","R","W","W","E","E"],0.59),SkillMasteries(["Q","W","E"],0.93)),FieldDiagnostics(["data.synergies.mid[].champion_id","data.synergies.mid[].synergy_champion_id","data.synergies.mid[].synergy_champion_name","data.synergies.mid[].win_rate","data.synergies.mid[].play","data.synergies.mid[].score_rank"],"These field names did not match the response and were skipped. Check the names against this tool's field list. Array fields need \"[]\" before the dot (e.g. \"strong_counters[].win\", not \"strong_counters.win\"); nesting uses \".\", and names are case-sensitive. To get the full response instead, send an empty array."))

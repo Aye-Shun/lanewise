@@ -244,6 +244,45 @@ struct OPLaneMetaResponse: Decodable {
     }
 }
 
+/// Whether a payload has the part a screen is built from. OP.GG changes its payloads without notice, and every field is
+/// optional, so a renamed one reads as "nothing there": that has to be an error (tried again, and an answer from before
+/// used meanwhile) rather than an empty screen that is kept for six hours.
+enum OPGGPayload {
+    @Sendable static func hasAnalysis(_ data: Data) -> Bool {
+        (try? decoder.decode(OPResponse.self, from: data))?.data != nil
+    }
+
+    @Sendable static func hasLaneMeta(_ data: Data) -> Bool {
+        let positions = (try? decoder.decode(OPLaneMetaResponse.self, from: data))?.data?.positions ?? [:]
+        return positions.values.contains { rows in rows.contains { $0.value?.champion != nil } }
+    }
+
+    @Sendable static func hasMatchup(_ data: Data) -> Bool {
+        (try? decoder.decode(OPMatchupResponse.self, from: data))?.data != nil
+    }
+
+    @Sendable static func hasAugments(_ data: Data) -> Bool {
+        (try? decoder.decode(OPAugmentsResponse.self, from: data))?.data?.augments != nil
+    }
+
+    /// (An empty list is an answer: OP.GG has no comps yet when a set starts.)
+    @Sendable static func hasDecks(_ data: Data) -> Bool {
+        guard let list = (try? JSONDecoder().decode(TFTDecksResponse.self, from: data))?.data else { return false }
+        return list.isEmpty || list.contains { $0.value.flatMap(TFTDeck.init) != nil }
+    }
+
+    @Sendable static func hasRecipes(_ data: Data) -> Bool {
+        guard let response = try? JSONDecoder().decode(TFTItemsResponse.self, from: data) else { return false }
+        return !TFTRecipes(response).isEmpty
+    }
+
+    private static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
+    }
+}
+
 // MARK: - Domain models
 
 enum DamageType: String {

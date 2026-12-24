@@ -8,6 +8,12 @@ let package = Package(
         .executableTarget(
             name: "Lanewise",
             path: "Sources/Lanewise"
+        ),
+        .testTarget(
+            name: "LanewiseTests",
+            dependencies: ["Lanewise"],
+            path: "Tests/LanewiseTests",
+            resources: [.copy("Fixtures")]
         )
     ]
 )

@@ -1,0 +1,22 @@
+{
+ "type": "summoner",
+ "version": "16.24.1",
+ "data": {
+  "SummonerFlash": {
+   "id": "SummonerFlash",
+   "name": "Flash",
+   "key": "4",
+   "cooldown": [
+    300
+   ]
+  },
+  "SummonerDot": {
+   "id": "SummonerDot",
+   "name": "Ignite",
+   "key": "14",
+   "cooldown": [
+    180
+   ]
+  }
+ }
+}

@@ -1,0 +1,187 @@
+{
+ "data": [
+  {
+   "id": "9d688810155963d216a9513592d04b2b",
+   "name": {
+    "en_US": "Choreographer Mordekaiser"
+   },
+   "integratedTier": {
+    "tier": "S",
+    "rank": 1
+   },
+   "stat": {
+    "opTier": "OP",
+    "opScore": 4.09,
+    "label": {
+     "avgPlacement": 3.91,
+     "top4Rate": 0.6085,
+     "winRate": 0.1605,
+     "pickRate": 0.014,
+     "compsCount": 52330
+    }
+   },
+   "units": [
+    {
+     "key": "DA_Mordekaiser19",
+     "tier": 2,
+     "items": [
+      "DA_GuinsoosRageblade",
+      "DA_EdgeOfNight",
+      "DA_Bloodthirster"
+     ],
+     "isCore": true
+    },
+    {
+     "key": "DA_Yorick19",
+     "tier": 2,
+     "items": [
+      "DA_GargoyleStoneplate",
+      "DA_SpiritVisage",
+      "DA_WarmogsArmor"
+     ],
+     "isCore": true
+    },
+    {
+     "key": "DA_Mel19",
+     "tier": 2,
+     "items": [
+      "DA_VoidStaff",
+      "DA_Morellonomicon",
+      "DA_SpearOfShojin"
+     ],
+     "isCore": true
+    },
+    {
+     "key": "DA_Garen19",
+     "tier": 2,
+     "items": [
+      "DA_SteraksGage",
+      "DA_GargoyleStoneplate",
+      "DA_SpiritVisage"
+     ]
+    },
+    {
+     "key": "DA_Nidalee19",
+     "tier": 1
+    },
+    {
+     "key": "DA_Rell19",
+     "tier": 2
+    },
+    {
+     "key": "DA_Viego19",
+     "tier": 2
+    },
+    {
+     "key": "DA_Karthus19",
+     "tier": 2
+    },
+    {
+     "key": "DA_Olaf19",
+     "tier": 2
+    }
+   ],
+   "traits": {
+    "DA_Arcanist19": 2,
+    "DA_Choreographer19": 3,
+    "DA_Garen19_UniqueTrait": 1,
+    "DA_Juggernaut19": 2,
+    "DA_Nidalee19_UniqueTrait": 1,
+    "DA_Pentakill19": 5,
+    "DA_Rell19_UniqueTrait": 1,
+    "DA_RnB19": 2
+   }
+  },
+  {
+   "id": "13e2cda5015b43ef1bb194342026c722",
+   "name": {
+    "en_US": "Illbeats Draven/Kai'Sa"
+   },
+   "integratedTier": {
+    "tier": "S",
+    "rank": 2
+   },
+   "stat": {
+    "opTier": "A",
+    "opScore": 3.75,
+    "label": {
+     "avgPlacement": 4.25,
+     "top4Rate": 0.5349,
+     "winRate": 0.1607,
+     "pickRate": 0.0663,
+     "compsCount": 248750
+    }
+   },
+   "units": [
+    {
+     "key": "DA_Draven19",
+     "tier": 3,
+     "items": [
+      "DA_InfinityEdge",
+      "DA_SpearOfShojin",
+      "DA_StrikersFlail"
+     ],
+     "isCore": true
+    },
+    {
+     "key": "DA_Kaisa19",
+     "tier": 3,
+     "items": [
+      "DA_GuinsoosRageblade",
+      "DA_KrakensFury",
+      "DA_LastWhisper"
+     ],
+     "isCore": true
+    },
+    {
+     "key": "DA_Braum19",
+     "tier": 3,
+     "items": [
+      "DA_GargoyleStoneplate",
+      "DA_SpiritVisage",
+      "DA_Crownguard"
+     ],
+     "isCore": true
+    },
+    {
+     "key": "DA_Swain19",
+     "tier": 2,
+     "items": [
+      "DA_GargoyleStoneplate",
+      "DA_SpiritVisage",
+      "DA_SunfireCape"
+     ]
+    },
+    {
+     "key": "DA_Vayne19",
+     "tier": 2
+    },
+    {
+     "key": "DA_Illaoi19",
+     "tier": 2
+    },
+    {
+     "key": "DA_Olaf19",
+     "tier": 2
+    }
+   ],
+   "traits": {
+    "DA_DemonVision19": 3,
+    "DA_Frontman19": 2,
+    "DA_Illbeats19": 3,
+    "DA_Juggernaut19": 2,
+    "DA_KDA19": 3,
+    "DA_Trickshot19": 3
+   }
+  }
+ ],
+ "metadata": {
+  "gameStatDateTime": "2026-12-24T19:39:36.383Z",
+  "patch": "19.2b",
+  "region": "global",
+  "lobbyRank": "PLATINUM+",
+  "windowHours": 72,
+  "tierView": "average_placement",
+  "totalDecks": 2
+ }
+}

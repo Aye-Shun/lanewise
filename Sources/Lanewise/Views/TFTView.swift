@@ -360,9 +360,11 @@ enum TFTStyle {
         }
     }
 
-    /// A trait's tier: bronze, silver, gold, then the rarer ones. The count is always written out as well.
-    static func trait(_ style: Int) -> Color {
-        switch style {
+    /// A trait's tier: bronze, silver, gold, then the rarer ones; grey when only its being active is known. The count is
+    /// always written out as well.
+    static func trait(_ style: Int?) -> Color {
+        guard let style else { return Color(light: 0x5E6B78, dark: 0x8A96A3) }
+        return switch style {
         case 1: Color(light: 0x8F4F2A, dark: 0xD4895A)
         case 2: Color(light: 0x5E6B78, dark: 0xB8C4CF)
         case 3: Color(light: 0x8A6400, dark: 0xF2C14E)
@@ -372,8 +374,9 @@ enum TFTStyle {
         }
     }
 
-    static func traitTier(_ style: Int) -> String {
-        switch style {
+    static func traitTier(_ style: Int?) -> String {
+        guard let style else { return "Active" }
+        return switch style {
         case 1: "Bronze"
         case 2: "Silver"
         case 3: "Gold"
@@ -516,7 +519,9 @@ private struct TFTDeckPage: View {
 
     private func boardSection(_ board: TFTBoard) -> some View {
         InsetSection("Board", trailing: board.level.map { "Level \($0)" },
-                     footer: "The front row is at the top, the way your side of the board looks in game. A ring marks the units the comp is built around.",
+                     footer: board.hasPositions
+                         ? "The front row is at the top, the way your side of the board looks in game. A ring marks the units the comp is built around."
+                         : nil,
                      accessory: {
             if deck.stages.count > 1 {
                 Picker("Stage", selection: $stage) {

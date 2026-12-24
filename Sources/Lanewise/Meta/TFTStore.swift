@@ -61,7 +61,7 @@ final class TFTStore {
 
         if !fresh || decks?.value == nil {
             do {
-                let data = try await OPGGClient.shared.call(tool: "tft_list_meta_decks", arguments: [:])
+                let data = try await OPGGClient.shared.call(tool: "tft_list_meta_decks", arguments: [:], accepts: OPGGPayload.hasDecks)
                 let parsed = try Self.parseDecks(data)
                 decks = .loaded(parsed.decks)
                 sampleGames = parsed.games
@@ -77,7 +77,8 @@ final class TFTStore {
 
         if !fresh || recipes?.value == nil {
             do {
-                let data = try await OPGGClient.shared.call(tool: "tft_list_item_combinations", arguments: ["lang": "en_US"])
+                let data = try await OPGGClient.shared.call(tool: "tft_list_item_combinations", arguments: ["lang": "en_US"],
+                                                            accepts: OPGGPayload.hasRecipes)
                 recipes = .loaded(try Self.parseRecipes(data))
             } catch is CancellationError {
                 cancelled = true
@@ -199,13 +200,14 @@ final class TFTStore {
     static func loadStatics(patch: String) async -> TFTStatic {
         var contents: [String: Data] = [:]
         for name in files {
-            if let kept = StaticDataCache.read(name, patch: patch) {
+            // Only a file with entries in it is used and kept: a patch's copy on disk is never asked for again.
+            if let kept = StaticDataCache.read(name, patch: patch), !TFTStatic.entries(kept).isEmpty {
                 contents[name] = kept
             } else if let url = URL(string: "\(TFTStatic.base)/cdn/\(patch)/data/en_US/\(name)") {
                 var request = URLRequest(url: url)
                 request.timeoutInterval = 15
                 if let (data, response) = try? await URLSession.shared.data(for: request),
-                   (response as? HTTPURLResponse)?.statusCode == 200 {
+                   (response as? HTTPURLResponse)?.statusCode == 200, !TFTStatic.entries(data).isEmpty {
                     contents[name] = data
                     StaticDataCache.write(name, data, patch: patch)
                 }

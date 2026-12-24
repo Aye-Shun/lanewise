@@ -38,7 +38,7 @@ struct TFTDecksResponse: Decodable {
         /// The comp's name by locale ("en_US").
         var name: [String: String]?
         var units: [Lossy<Unit>]?
-        var traits: [Lossy<Trait>]?
+        var traits: Traits?
         var stat: Lossy<Stat>?
         /// The board on the way there, around level 5 and level 7.
         var early: Lossy<Stage>?
@@ -70,10 +70,28 @@ struct TFTDecksResponse: Decodable {
         var numUnits: Int?
     }
 
+    /// A board's traits. Since December 2026 they are the active traits and their units, `{"DA_Jazz19": 3}`; before
+    /// that they were a list that also gave each trait's tier.
+    struct Traits: Decodable {
+        var list: [Trait] = []
+
+        init(from decoder: Decoder) throws {
+            guard let container = try? decoder.singleValueContainer() else { return }
+            if let rows = try? container.decode([Lossy<Trait>].self) {
+                list = rows.compactMap(\.value).map { Trait(key: $0.key, style: $0.style ?? 0, numUnits: $0.numUnits) }
+            } else if let counts = try? container.decode([String: FlexibleInt].self) {
+                list = counts.map { Trait(key: $0.key, style: nil, numUnits: $0.value.value) }
+            }
+        }
+    }
+
+    /// The comp's tier and its numbers, which moved from `deck` to `label` in December 2026.
     struct Stat: Decodable {
         /// "OP", "S", "A", ...
         var opTier: String?
         var deck: Numbers?
+        var label: Numbers?
+        var numbers: Numbers? { label ?? deck }
     }
 
     struct Numbers: Decodable {
@@ -87,7 +105,7 @@ struct TFTDecksResponse: Decodable {
     struct Stage: Decodable {
         var level: FlexibleInt?
         var units: [Lossy<Unit>]?
-        var traits: [Lossy<Trait>]?
+        var traits: Traits?
     }
 }
 
@@ -180,12 +198,12 @@ struct TFTUnit: Identifiable, Equatable {
 
 struct TFTTraitCount: Identifiable, Equatable {
     let key: String
-    /// 0 isn't active; higher is a higher tier of the trait.
-    var style: Int
+    /// 0 isn't active; higher is a higher tier of the trait. nil when OP.GG lists it as active without its tier.
+    var style: Int?
     var units: Int
 
     var id: String { key }
-    var isActive: Bool { style > 0 }
+    var isActive: Bool { style != 0 }
 }
 
 struct TFTBoard: Equatable {
@@ -244,17 +262,18 @@ struct TFTDeck: Identifiable, Equatable {
         name = deck.name?["en_US"] ?? deck.name?.values.sorted().first ?? "Comp"
         let stat = deck.stat?.value
         tier = stat?.opTier
-        avgPlacement = stat?.deck?.avgPlacement
-        top4Rate = stat?.deck?.top4Rate
-        winRate = stat?.deck?.winRate
-        pickRate = stat?.deck?.pickRate
-        games = stat?.deck?.compsCount
+        let numbers = stat?.numbers
+        avgPlacement = numbers?.avgPlacement
+        top4Rate = numbers?.top4Rate
+        winRate = numbers?.winRate
+        pickRate = numbers?.pickRate
+        games = numbers?.compsCount
         final = board
         early = (deck.early?.value).flatMap { Self.board(units: $0.units, traits: $0.traits, level: $0.level?.value) }
         middle = (deck.middle?.value).flatMap { Self.board(units: $0.units, traits: $0.traits, level: $0.level?.value) }
     }
 
-    private static func board(units: [Lossy<TFTDecksResponse.Unit>]?, traits: [Lossy<TFTDecksResponse.Trait>]?, level: Int?) -> TFTBoard? {
+    private static func board(units: [Lossy<TFTDecksResponse.Unit>]?, traits: TFTDecksResponse.Traits?, level: Int?) -> TFTBoard? {
         guard let units else { return nil }
         var result: [TFTUnit] = []
         for (index, unit) in units.compactMap(\.value).enumerated() {
@@ -273,14 +292,17 @@ struct TFTDeck: Identifiable, Equatable {
         }
         guard !result.isEmpty else { return nil }
         var counts: [TFTTraitCount] = []
-        for trait in (traits ?? []).compactMap(\.value) {
+        for trait in traits?.list ?? [] {
             guard let key = trait.key else { continue }
-            counts.append(TFTTraitCount(key: key, style: trait.style ?? 0, units: trait.numUnits ?? 0))
+            counts.append(TFTTraitCount(key: key, style: trait.style, units: trait.numUnits ?? 0))
         }
-        // The highest tier first, then the most units.
+        // The highest tier first, then the most units, then by id (the ones that come as an object have no order).
         counts.sort { first, second in
-            if first.style != second.style { return first.style > second.style }
-            return first.units > second.units
+            let left = first.style ?? 0
+            let right = second.style ?? 0
+            if left != right { return left > right }
+            if first.units != second.units { return first.units > second.units }
+            return first.key < second.key
         }
         return TFTBoard(level: level, units: result, traits: counts)
     }

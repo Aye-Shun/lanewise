@@ -1,0 +1,75 @@
+{
+ "type": "item",
+ "version": "16.24.1",
+ "data": {
+  "1001": {
+   "name": "Boots",
+   "gold": {
+    "base": 300,
+    "purchasable": true,
+    "total": 300,
+    "sell": 210
+   },
+   "tags": [
+    "Boots"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   }
+  },
+  "3118": {
+   "name": "Malignance",
+   "from": [
+    "3802",
+    "1026"
+   ],
+   "gold": {
+    "base": 650,
+    "purchasable": true,
+    "total": 2700,
+    "sell": 1890
+   },
+   "tags": [
+    "SpellDamage",
+    "Mana",
+    "AbilityHaste"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   }
+  },
+  "3157": {
+   "name": "Zhonya's Hourglass",
+   "from": [
+    "1058",
+    "2420"
+   ],
+   "gold": {
+    "base": 450,
+    "purchasable": true,
+    "total": 3250,
+    "sell": 2275
+   },
+   "tags": [
+    "Armor",
+    "SpellDamage",
+    "Active"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   }
+  }
+ }
+}
